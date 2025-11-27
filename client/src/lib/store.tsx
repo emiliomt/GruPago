@@ -23,10 +23,35 @@ export type Group = {
   type: 'permanent' | 'temporary';
 };
 
+export type HistoryItem = {
+    id: string;
+    date: string;
+    location: string;
+    total: number;
+    status: 'settled' | 'pending';
+    participants: string[]; // Names
+};
+
+export type Pool = {
+    id: string;
+    name: string;
+    targetAmount: number;
+    collectedAmount: number;
+    deadline?: string;
+    organizer: string;
+    members: {
+        name: string;
+        amountOwed: number;
+        status: 'paid' | 'pending';
+    }[];
+};
+
 type BillContextType = {
   items: BillItem[];
   participants: Participant[];
   groups: Group[];
+  history: HistoryItem[];
+  pools: Pool[];
   tax: number;
   tip: number;
   setItems: (items: BillItem[]) => void;
@@ -37,6 +62,8 @@ type BillContextType = {
   markPaid: (participantId: string) => void;
   setTip: (percent: number) => void;
   createGroup: (name: string, members: string[], type: 'permanent' | 'temporary') => void;
+  createPool: (name: string, amount: number, members: string[]) => void;
+  togglePoolPayment: (poolId: string, memberName: string) => void;
 };
 
 const BillContext = createContext<BillContextType | undefined>(undefined);
@@ -54,12 +81,37 @@ const MOCK_GROUPS: Group[] = [
   { id: 'g2', name: 'Cena Viernes', type: 'temporary', members: ['Carlos', 'Mariana', 'Luis', 'Fer'] }
 ];
 
+const MOCK_HISTORY: HistoryItem[] = [
+    { id: 'h1', date: '26 Nov', location: 'Taquería Orinoco', total: 1250.50, status: 'settled', participants: ['Sofia', 'Mateo', 'Yo'] },
+    { id: 'h2', date: '20 Nov', location: 'Gin Gin Polanco', total: 4500.00, status: 'pending', participants: ['Carlos', 'Ana', 'Luis', 'Yo'] },
+    { id: 'h3', date: '15 Nov', location: 'Uber a Aeropuerto', total: 350.00, status: 'settled', participants: ['Diego', 'Yo'] },
+];
+
+const MOCK_POOLS: Pool[] = [
+    { 
+        id: 'p1', 
+        name: 'Boletos Corona Capital', 
+        targetAmount: 12000, 
+        collectedAmount: 9000, 
+        deadline: '15 Dic',
+        organizer: 'Yo',
+        members: [
+            { name: 'Yo', amountOwed: 3000, status: 'paid' },
+            { name: 'Sofia', amountOwed: 3000, status: 'paid' },
+            { name: 'Mateo', amountOwed: 3000, status: 'paid' },
+            { name: 'Luis', amountOwed: 3000, status: 'pending' }
+        ]
+    }
+];
+
 export function BillProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<BillItem[]>([]); // Start empty, fill on scan
+  const [items, setItems] = useState<BillItem[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([
     { id: 'host', name: 'Yo (Host)', isPaid: false, isHost: true }
   ]);
   const [groups, setGroups] = useState<Group[]>(MOCK_GROUPS);
+  const [history] = useState<HistoryItem[]>(MOCK_HISTORY);
+  const [pools, setPools] = useState<Pool[]>(MOCK_POOLS);
   const [tip, setTip] = useState(10);
 
   const addParticipant = (name: string, isHost = false) => {
@@ -105,12 +157,47 @@ export function BillProvider({ children }: { children: ReactNode }) {
     setGroups(prev => [...prev, newGroup]);
   };
 
+  const createPool = (name: string, amount: number, members: string[]) => {
+      const splitAmount = amount / (members.length + 1); // +1 for host
+      const newPool: Pool = {
+          id: Math.random().toString(36).substr(2, 9),
+          name,
+          targetAmount: amount,
+          collectedAmount: 0, // Assuming host hasn't contributed yet for simplicity, or maybe they have? Let's start 0
+          organizer: 'Yo',
+          members: [
+              { name: 'Yo', amountOwed: splitAmount, status: 'pending' },
+              ...members.map(m => ({ name: m, amountOwed: splitAmount, status: 'pending' as const }))
+          ]
+      };
+      setPools(prev => [newPool, ...prev]);
+  };
+
+  const togglePoolPayment = (poolId: string, memberName: string) => {
+      setPools(prev => prev.map(pool => {
+          if (pool.id !== poolId) return pool;
+          
+          const updatedMembers = pool.members.map(m => {
+              if (m.name === memberName) {
+                  return { ...m, status: (m.status === 'paid' ? 'pending' : 'paid') as 'paid' | 'pending' };
+              }
+              return m;
+          });
+
+          const newCollected = updatedMembers.reduce((acc, m) => m.status === 'paid' ? acc + m.amountOwed : acc, 0);
+
+          return { ...pool, members: updatedMembers, collectedAmount: newCollected };
+      }));
+  };
+
   return (
     <BillContext.Provider value={{ 
       items, setItems, participants, setParticipants, 
       addParticipant, assignItem, removeItemAssignment, markPaid,
       tax: 0.16, tip, setTip,
-      groups, createGroup
+      groups, createGroup,
+      history,
+      pools, createPool, togglePoolPayment
     }}>
       {children}
     </BillContext.Provider>

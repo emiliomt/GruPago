@@ -1,5 +1,5 @@
 import { Link } from 'wouter';
-import { Plus, ArrowRight, History } from 'lucide-react';
+import { Plus, ArrowRight, History, PiggyBank } from 'lucide-react';
 import logo from '@assets/generated_images/minimalist_bold_logo_for_grupago_app.png';
 
 export default function Home() {
@@ -28,11 +28,22 @@ export default function Home() {
               Nueva Cuenta
             </a>
           </Link>
-          
-          <button className="w-full brutal-btn-secondary text-lg py-4 flex items-center justify-center gap-2 opacity-60 cursor-not-allowed">
-            <History size={20} />
-            Historial (Pronto)
-          </button>
+
+          <div className="grid grid-cols-2 gap-4">
+              <Link href="/pools">
+                <a className="brutal-btn-secondary py-4 flex flex-col items-center justify-center gap-1 text-sm hover:bg-accent/20">
+                    <PiggyBank size={24} className="text-primary" />
+                    <span>Pools / Vaquita</span>
+                </a>
+              </Link>
+              
+              <Link href="/history">
+                <a className="brutal-btn-secondary py-4 flex flex-col items-center justify-center gap-1 text-sm hover:bg-accent/20">
+                    <History size={24} className="text-black" />
+                    <span>Historial</span>
+                </a>
+              </Link>
+          </div>
         </div>
       </div>
 

@@ -12,6 +12,8 @@ import Split from "@/pages/split";
 import Share from "@/pages/share";
 import Guest from "@/pages/guest";
 import Groups from "@/pages/groups";
+import History from "@/pages/history";
+import Pools from "@/pages/pools";
 
 function Router() {
   return (
@@ -23,6 +25,8 @@ function Router() {
         <Route path="/share" component={Share} />
         <Route path="/guest" component={Guest} />
         <Route path="/groups" component={Groups} />
+        <Route path="/history" component={History} />
+        <Route path="/pools" component={Pools} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

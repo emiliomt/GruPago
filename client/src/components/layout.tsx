@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'wouter';
-import { Home, Scan, Users, Share2, BookUser } from 'lucide-react';
+import { Home, Scan, Users, Share2, BookUser, PiggyBank } from 'lucide-react';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -43,6 +43,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <Link href="/groups">
                     <a className={`flex flex-col items-center gap-1 transition-colors ${location === '/groups' ? 'text-primary' : 'text-white/60 hover:text-white'}`}>
                         <BookUser size={20} />
+                    </a>
+                </Link>
+                 <Link href="/pools">
+                    <a className={`flex flex-col items-center gap-1 transition-colors ${location === '/pools' ? 'text-primary' : 'text-white/60 hover:text-white'}`}>
+                        <PiggyBank size={20} />
                     </a>
                 </Link>
                 <Link href="/share">
