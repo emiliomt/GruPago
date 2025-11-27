@@ -1,0 +1,313 @@
+Below is a clean, investor-friendly PRD tailored for your Mexico-focused bill-splitting app with SPEI + WhatsApp automation.
+It’s concise, structured, and ready to hand to designers/devs.
+
+⸻
+
+📄 Product Requirements Document (PRD)
+
+Product: Instant Bill Splitter (MX SPEI) – v1
+
+Version: 1.0
+
+Target markets: CDMX, Monterrey
+
+Primary user: 20–30 y/o who goes out with friends and pays shared restaurant/antro bills
+
+Owner: Emilio
+
+⸻
+
+1. Problem Statement
+
+In Mexico, splitting restaurant or antro bills is slow and awkward.
+One person pays the full bill, and later must:
+	•	Calculate who owes what
+	•	Type totals into WhatsApp
+	•	Share CLABE / ask people to SPEI
+	•	Follow up on late payments
+	•	Handle confusion when amounts differ
+
+This creates friction, discomfort, and unpaid balances.
+
+Users want:
+A way to instantly split bills, auto-send payment requests, and settle everything right after paying, without awkward chasing.
+
+⸻
+
+2. Solution Overview
+
+A mobile app (host-only) that:
+	1.	Lets the host scan the bill (OCR).
+	2.	Extracts items + allows quick manual correction.
+	3.	Generates a share link for friends (web).
+	4.	Friends select what they consumed.
+	5.	App calculates totals automatically.
+	6.	Sends each friend an automatic WhatsApp message with:
+	•	Their amount owed
+	•	Host’s SPEI details (CLABE, bank, name)
+	•	A link to their summary
+	7.	Friends SPEI manually and tap “Ya pagué” on the web link.
+	8.	Host sees a real-time “paid/not paid” dashboard.
+
+No signup required for friends.
+No money passes through the app → no compliance burden.
+
+⸻
+
+3. Users & Use Cases
+
+3.1 Primary User (Host)
+	•	Pays the bill with card.
+	•	Wants fast, automated splitting.
+	•	Does NOT want to chase friends.
+
+3.2 Secondary Users (Friends)
+	•	Receive WhatsApp request.
+	•	Want clarity on what they owe.
+	•	Prefer SPEI (BBVA/HSBC/Santander, etc.).
+	•	Do not want to install an app.
+
+⸻
+
+3.3 Core Use Cases
+	1.	Restaurant dinner (5–8 people)
+	•	Many items, individual consumption varies.
+	2.	Antro / bar bottle
+	•	Equal split with propina.
+	3.	Informal bill splitting
+	•	Taxis, food delivery, groceries with roommates.
+
+⸻
+
+4. User Stories
+
+Host
+	•	As a host, I want to scan a receipt and quickly get all items.
+	•	As a host, I want to easily fix OCR mistakes.
+	•	As a host, I want to invite friends with a single WhatsApp link.
+	•	As a host, I want to see who has paid without asking manually.
+	•	As a host, I want my CLABE saved to avoid retyping.
+	•	As a host, I want to finalize a bill in under 1 minute.
+
+Friends
+	•	As a friend, I want to open a link without downloading an app.
+	•	As a friend, I want to select what I ate in a few taps.
+	•	As a friend, I want a clear total and SPEI info.
+	•	As a friend, I want to mark “I paid” to avoid host reminders.
+
+⸻
+
+5. Core Features (v1)
+
+5.1 Receipt Scan (Basic OCR)
+	•	Take photo of receipt.
+	•	OCR extracts:
+	•	Line items
+	•	Prices
+	•	Tip/tax if printed
+	•	User can edit names/prices/quantities manually.
+	•	Supports common restaurant thermal receipts.
+
+5.2 Split Assignment
+	•	Host selects participants.
+	•	Generates unique links (one per participant).
+	•	Web page lets friends:
+	•	Enter display name
+	•	Choose items
+	•	Choose quantity if shared
+	•	See real-time subtotal
+
+5.3 Payment Calculation
+	•	Algorithm:
+	•	Sum itemized consumption
+	•	Add tax proportionally
+	•	Add tip proportionally
+	•	Option for:
+	•	Equal split
+	•	Item-level split
+	•	Shared items (botella, mínimos, entradas)
+
+5.4 SPEI Payment Request via WhatsApp
+
+For each participant, app generates:
+
+Short actionable message
+
+Te toca: $312.44  
+SPEI a: Emilio — 012345678901234567 (BBVA)  
+Concepto: Cena 27 nov  
+Resumen: https://app.com/cena/123
+
+Sent using WhatsApp share intent.
+
+5.5 Payment Confirmation
+	•	Web page has “Ya pagué” button.
+	•	Updates server: status = paid.
+	•	Host sees dashboard:
+	•	Green = paid
+	•	Yellow = pending
+
+5.6 Host Dashboard
+	•	List of bills
+	•	Real-time payment status
+	•	Ability to send reminders via WhatsApp
+
+⸻
+
+6. Non-Goals (for v1)
+	•	No crypto payments
+	•	No direct SPEI integration (users pay manually)
+	•	No in-app messaging
+	•	No friend accounts or contacts sync
+	•	No multi-currency
+	•	No POS or bank integration
+	•	No money custody or app wallets (no aggregator license)
+
+⸻
+
+7. Success Metrics (MVP KPIs)
+
+Activation
+	•	70% of invited friends open the link.
+	•	50% of invited friends select items.
+
+Time to settle
+	•	80% of bills fully settled within 24 hours.
+
+Retention
+	•	30% of hosts create a second bill within 2 weeks.
+
+OCR usability
+	•	<20% of bills require full manual entry.
+
+⸻
+
+8. UX Flows (High-Level)
+
+Host Flow
+	1.	Login / register
+	2.	Add CLABE + bank
+	3.	“Nueva cuenta”
+	4.	Take receipt photo
+	5.	Review extracted items
+	6.	Add participants
+	7.	Share links via WhatsApp
+	8.	Watch live statuses
+	9.	Close bill
+
+Friend Flow
+	1.	Open link
+	2.	Input display name
+	3.	Select items
+	4.	View amount owed
+	5.	Copy SPEI details
+	6.	“Ya pagué” → updates host dashboard
+
+⸻
+
+9. Technical Requirements
+
+9.1 Architecture
+	•	Host app: React Native / Expo
+	•	Friend web: Next.js
+	•	Backend: FastAPI or Node/NestJS
+	•	Database: PostgreSQL
+	•	Storage: S3-compatible bucket
+	•	OCR: OpenAI Vision or Google Vision
+	•	Messaging: WhatsApp share intent
+
+9.2 APIs
+
+Endpoints (examples):
+	•	POST /auth/signup
+	•	POST /bills
+	•	POST /bills/:id/items
+	•	POST /bills/:id/participants
+	•	GET /participants/:token (web)
+	•	POST /participants/:token/selection
+	•	POST /participants/:token/paid
+	•	GET /bills/:id/status
+
+⸻
+
+10. Data Model (Summary)
+
+users
+
+id, name, phone, email, clabe, bank, created_at
+
+bills
+
+id, user_id, total_amount, tip, tax, status, receipt_url
+
+bill_items
+
+id, bill_id, name, price, qty
+
+participants
+
+id, bill_id, name, token, status
+
+item_assignments
+
+id, participant_id, item_id, qty, amount
+
+payment_requests
+
+id, participant_id, amount_due, status, paid_at
+
+⸻
+
+11. Timeline (MVP)
+
+Week 1
+	•	Wireframes
+	•	Data model
+	•	Backend scaffolding
+	•	Basic OCR test
+
+Week 2
+	•	Host app UI
+	•	OCR integration
+	•	Item editor
+	•	Participant links
+
+Week 3
+	•	Web participant flow
+	•	Payment summary
+	•	WhatsApp sharing
+	•	“Ya pagué” feature
+
+Week 4
+	•	Host dashboard
+	•	Polish & QA
+	•	Release to TestFlight / closed beta
+
+⸻
+
+12. Risks & Mitigations
+
+Risk: OCR inaccuracies → Slow host experience
+	•	Mitigation: Manual edit mode, auto-formatting, smart heuristics
+
+Risk: Friends ignore the “Ya pagué” button
+	•	Mitigation: WhatsApp reminder button for host
+
+Risk: SPEI concepts vary by bank
+	•	Mitigation: Keep concepts short + generic
+
+Risk: Privacy concerns
+	•	Mitigation: No PII for friends stored long term
+
+⸻
+
+✔️ Done — Your full PRD is ready.
+
+If you want, I can now generate:
+
+📱 Wireframes / UI flows
+🖥️ Technical architecture diagram
+📊 Pitch one-pager
+💬 WhatsApp copy variations in Mexican Spanish
+
+Just tell me what you want next.
