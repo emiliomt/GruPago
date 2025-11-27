@@ -11,6 +11,7 @@ import Scan from "@/pages/scan";
 import Split from "@/pages/split";
 import Share from "@/pages/share";
 import Guest from "@/pages/guest";
+import Groups from "@/pages/groups";
 
 function Router() {
   return (
@@ -21,6 +22,7 @@ function Router() {
         <Route path="/split" component={Split} />
         <Route path="/share" component={Share} />
         <Route path="/guest" component={Guest} />
+        <Route path="/groups" component={Groups} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

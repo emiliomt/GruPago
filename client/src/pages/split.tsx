@@ -1,21 +1,43 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { useBill } from '@/lib/store';
-import { Plus, CheckCircle2, Circle, UserPlus, Trash2 } from 'lucide-react';
+import { Plus, CheckCircle2, Circle, UserPlus, Trash2, Users } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 import avatar1 from '@assets/generated_images/user_avatar_young_man.png';
 import avatar2 from '@assets/generated_images/user_avatar_young_woman.png';
 
 export default function Split() {
-  const { items, participants, addParticipant, assignItem, removeItemAssignment } = useBill();
+  const { items, participants, addParticipant, assignItem, removeItemAssignment, groups } = useBill();
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
+  const [isGroupDialogOpen, setIsGroupDialogOpen] = useState(false);
 
   const handleAddFriend = () => {
     const names = ['Sofia', 'Mateo', 'Valentina', 'Santiago', 'Camila'];
     const randomName = names[Math.floor(Math.random() * names.length)];
     addParticipant(randomName);
+  };
+
+  const handleImportGroup = (groupId: string) => {
+    const group = groups.find(g => g.id === groupId);
+    if (group) {
+        group.members.forEach(name => {
+            // Avoid duplicates if possible, or just add them
+            if (!participants.some(p => p.name === name)) {
+                addParticipant(name);
+            }
+        });
+        setIsGroupDialogOpen(false);
+    }
   };
 
   // Helper to check if current selected item is assigned to participant
@@ -38,7 +60,43 @@ export default function Split() {
       
       {/* Participants Strip */}
       <div>
-        <h3 className="text-sm font-bold uppercase tracking-wider mb-3 text-muted-foreground">¿Quiénes somos?</h3>
+        <div className="flex justify-between items-center mb-3">
+            <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground">¿Quiénes somos?</h3>
+            
+            <Dialog open={isGroupDialogOpen} onOpenChange={setIsGroupDialogOpen}>
+                <DialogTrigger asChild>
+                    <button className="text-xs font-bold flex items-center gap-1 bg-gray-100 px-2 py-1 rounded hover:bg-gray-200 transition-colors">
+                        <Users size={14} /> Cargar Grupo
+                    </button>
+                </DialogTrigger>
+                <DialogContent className="sm:max-w-md border-2 border-black shadow-brutal">
+                    <DialogHeader>
+                        <DialogTitle className="font-display text-2xl">Selecciona un Grupo</DialogTitle>
+                        <DialogDescription>
+                            Se agregarán todos los miembros de este grupo a la cuenta.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2 py-4">
+                        {groups.map(group => (
+                            <button 
+                                key={group.id}
+                                onClick={() => handleImportGroup(group.id)}
+                                className="w-full text-left p-3 border-2 border-black rounded-lg hover:bg-accent transition-colors flex justify-between items-center group"
+                            >
+                                <span className="font-bold">{group.name}</span>
+                                <span className="text-xs text-muted-foreground group-hover:text-black font-medium">
+                                    {group.members.length} miembros
+                                </span>
+                            </button>
+                        ))}
+                        {groups.length === 0 && (
+                            <p className="text-center text-muted-foreground">No hay grupos guardados.</p>
+                        )}
+                    </div>
+                </DialogContent>
+            </Dialog>
+        </div>
+
         <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
           {participants.map((p, idx) => (
             <div key={p.id} className="flex flex-col items-center gap-2 min-w-[70px]">

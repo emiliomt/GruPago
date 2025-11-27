@@ -16,9 +16,17 @@ export type Participant = {
   isHost?: boolean;
 };
 
+export type Group = {
+  id: string;
+  name: string;
+  members: string[]; // List of names
+  type: 'permanent' | 'temporary';
+};
+
 type BillContextType = {
   items: BillItem[];
   participants: Participant[];
+  groups: Group[];
   tax: number;
   tip: number;
   setItems: (items: BillItem[]) => void;
@@ -28,6 +36,7 @@ type BillContextType = {
   removeItemAssignment: (itemId: string, participantId: string) => void;
   markPaid: (participantId: string) => void;
   setTip: (percent: number) => void;
+  createGroup: (name: string, members: string[], type: 'permanent' | 'temporary') => void;
 };
 
 const BillContext = createContext<BillContextType | undefined>(undefined);
@@ -40,11 +49,17 @@ const MOCK_ITEMS: BillItem[] = [
   { id: '5', name: 'Agua de Horchata', price: 35, quantity: 2, assignedTo: [] },
 ];
 
+const MOCK_GROUPS: Group[] = [
+  { id: 'g1', name: 'Roomies Depa 402', type: 'permanent', members: ['Sofia', 'Diego', 'Ana'] },
+  { id: 'g2', name: 'Cena Viernes', type: 'temporary', members: ['Carlos', 'Mariana', 'Luis', 'Fer'] }
+];
+
 export function BillProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<BillItem[]>([]); // Start empty, fill on scan
   const [participants, setParticipants] = useState<Participant[]>([
     { id: 'host', name: 'Yo (Host)', isPaid: false, isHost: true }
   ]);
+  const [groups, setGroups] = useState<Group[]>(MOCK_GROUPS);
   const [tip, setTip] = useState(10);
 
   const addParticipant = (name: string, isHost = false) => {
@@ -54,7 +69,7 @@ export function BillProvider({ children }: { children: ReactNode }) {
       isPaid: false,
       isHost
     };
-    setParticipants([...participants, newParticipant]);
+    setParticipants(prev => [...prev, newParticipant]);
   };
 
   const assignItem = (itemId: string, participantId: string) => {
@@ -80,11 +95,22 @@ export function BillProvider({ children }: { children: ReactNode }) {
     setParticipants(prev => prev.map(p => p.id === participantId ? { ...p, isPaid: true } : p));
   };
 
+  const createGroup = (name: string, members: string[], type: 'permanent' | 'temporary') => {
+    const newGroup: Group = {
+      id: Math.random().toString(36).substr(2, 9),
+      name,
+      members,
+      type
+    };
+    setGroups(prev => [...prev, newGroup]);
+  };
+
   return (
     <BillContext.Provider value={{ 
       items, setItems, participants, setParticipants, 
       addParticipant, assignItem, removeItemAssignment, markPaid,
-      tax: 0.16, tip, setTip
+      tax: 0.16, tip, setTip,
+      groups, createGroup
     }}>
       {children}
     </BillContext.Provider>
