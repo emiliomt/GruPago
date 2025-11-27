@@ -49,7 +49,7 @@ export default function Home() {
 
       <div className="mt-auto py-6 text-center">
         <p className="text-xs text-muted-foreground font-bold uppercase tracking-widest">
-            Hecho en CDMX 🇲🇽
+            Hecho en México 🇲🇽
         </p>
       </div>
     </div>
