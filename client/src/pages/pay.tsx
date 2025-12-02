@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRoute, useLocation } from 'wouter';
 import { Copy, Check, Loader2, ArrowLeft } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 
 interface PaymentLinkData {
   participantName: string;
@@ -259,8 +260,13 @@ export default function Pay() {
 
             <div>
               <p className="text-sm text-gray-600 mb-2">QR Code</p>
-              <div className="bg-white p-8 rounded border border-gray-300 flex items-center justify-center h-40 text-gray-400 font-bold text-2xl">
-                [QR Code]
+              <div className="bg-white p-6 rounded border border-gray-300 flex items-center justify-center">
+                <QRCodeSVG 
+                  value={`CLABE:123456789012345678|REF:BARX-301125-JUAN|AMOUNT:${data.amount.toFixed(2)}`}
+                  size={160}
+                  level="M"
+                  includeMargin={true}
+                />
               </div>
             </div>
 
