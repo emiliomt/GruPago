@@ -1,0 +1,290 @@
+You are a senior full-stack engineer working in Replit.
+Your goal is to make the URL pattern
+
+https://grupago.app/p/{paymentLinkId}
+
+work end-to-end for a bill-splitting app: when a user clicks the link in WhatsApp, they land on a payment page with two options (card / bank transfer), and card payments are processed via a real PSP (e.g. Stripe). Also fix the current problem where grupago.app does not respond.
+
+0. Domain & hosting: make grupago.app resolve to this app
+
+Make sure this Replit project runs an HTTP server (Node + Express) listening on process.env.PORT or port 3000.
+
+Configure the Replit project with a custom domain grupago.app:
+
+In the Replit “Networking / Custom Domain” settings, add grupago.app.
+
+Follow the instructions to set up DNS:
+
+If Replit gives a CNAME value, configure the DNS provider to point grupago.app to that CNAME.
+
+Wait for DNS propagation and verify that https://grupago.app loads the app.
+
+Ensure the route /p/:paymentLinkId is handled by the app (server-side serving the SPA, client-side routing in React if needed).
+
+1. Tech stack
+
+Use:
+
+Backend: Node.js + Express + TypeScript
+
+Frontend: React + TypeScript
+
+Data store: simple SQLite (via Prisma or any lightweight ORM) or a JSON file, so that data survives restarts (in-memory is NOT enough for webhooks).
+
+Create a single project that can be started with npm run dev or npm start.
+
+2. Data model
+
+Create tables/models:
+
+Bill
+
+id: string (UUID)
+
+title: string (e.g., "Cena del sábado – 30/11/25")
+
+beneficiaryName: string (e.g., "Emilio")
+
+createdAt: DateTime
+
+Participant
+
+id: string (UUID)
+
+billId: string (FK → Bill)
+
+name: string (e.g., "Santiago")
+
+amount: number (stored in cents as integer)
+
+status: "pending" | "paid"
+
+paymentLinkId: string (short unique token, like "gabj31")
+
+Seed one example bill:
+
+Bill:
+
+title: "Cena del sábado – 30/11/25"
+
+beneficiaryName: "Emilio"
+
+Participants:
+
+Santiago – 315.00 – pending – paymentLinkId "gabj31"
+
+María – 315.00 – pending – paymentLinkId "xyz123"
+
+3. PSP integration (Stripe as example)
+
+Use Stripe in test mode.
+
+Install Stripe SDK:
+
+npm install stripe
+
+Read secret key from env:
+
+STRIPE_SECRET_KEY
+
+For each participant, when we process card payments, we will:
+
+Create a Stripe Checkout Session with:
+
+mode: "payment"
+
+line_items with amount = participant.amount in cents, currency MXN
+
+success_url: https://grupago.app/p/{paymentLinkId}?success=1
+
+cancel_url: https://grupago.app/p/{paymentLinkId}?canceled=1
+
+Store paymentLinkId in metadata on the session.
+
+4. Backend API
+
+Implement these endpoints:
+
+GET /api/payment-link/:paymentLinkId
+
+Look up the participant by paymentLinkId.
+
+Return JSON:
+
+participantName
+
+amount (in MXN, decimal)
+
+beneficiaryName
+
+concept (bill title)
+
+status
+
+paymentLinkId
+
+POST /api/pay/card/:paymentLinkId
+
+Look up participant + bill.
+
+Create a Stripe Checkout Session as described above.
+
+Return { checkoutUrl: session.url }.
+
+Do not mark as paid yet; that happens via webhook.
+
+POST /api/pay/transfer/:paymentLinkId/confirm
+
+This is called when the user clicks “Ya hice la transferencia”.
+
+Mark status = "paid" for that participant.
+
+Return updated participant.
+
+GET /api/bill/:billId/summary
+
+Returns:
+
+billTitle
+
+beneficiaryName
+
+participants: { id, name, amount, status, paymentLinkId }[]
+
+POST /webhooks/stripe
+
+Configure route to accept Stripe webhooks (raw body parsing).
+
+Validate signature using STRIPE_WEBHOOK_SECRET.
+
+On checkout.session.completed:
+
+Read paymentLinkId from event.data.object.metadata.paymentLinkId.
+
+Mark the corresponding participant as status = "paid" in the DB.
+
+Remember to expose /webhooks/stripe on the public URL for Stripe to call (for now, just prepare the code; webhooks can be tested later with Stripe CLI or Replit public URL).
+
+5. Frontend routing
+
+Use React + TypeScript with two main routes:
+
+/p/:paymentLinkId → Debtor payment page
+
+/organizer/:billId → Organizer dashboard
+
+Set up React Router or a simple custom router. For server-side, ensure any unknown path returns index.html so client-side routing works.
+
+6. Debtor payment page (/p/:paymentLinkId)
+
+On mount:
+
+Call GET /api/payment-link/:paymentLinkId.
+
+Show copy in Spanish, using data from API:
+
+Hola {participantName},
+
+Te toca pagar ${amount} de la cena.
+
+Beneficiario: {beneficiaryName}
+
+Concepto: {concept}
+
+Estado: Pendiente or Estado: Pagado ✅
+
+Then show two clear buttons visible on the page:
+
+“Pagar con tarjeta”
+
+On click:
+
+Call POST /api/pay/card/:paymentLinkId.
+
+Receive checkoutUrl.
+
+Redirect window.location.href = checkoutUrl.
+
+After Stripe redirects back with ?success=1:
+
+Re-fetch /api/payment-link/:paymentLinkId and display:
+
+"Pago exitoso con tarjeta. ¡Gracias!"
+
+Status "Pagado ✅".
+
+“Pagar por transferencia”
+
+On click, expand a section that shows:
+
+Mock CLABE: 123456789012345678
+
+Mock Referencia: CENA-301125-{participantName} or similar
+
+A simple placeholder for a QR (“QR” box or generated QR code).
+
+Button: “Ya hice la transferencia”
+
+On click:
+
+Call POST /api/pay/transfer/:paymentLinkId/confirm.
+
+On success, update status to "Pagado ✅" and show:
+
+"Transferencia registrada. ¡Gracias!".
+
+If status === "paid" when loading the page, just show a message like:
+"Este pago ya está registrado como pagado. ¡Gracias!" and disable both actions.
+
+7. Organizer dashboard (/organizer/:billId)
+
+On mount:
+
+Call GET /api/bill/:billId/summary.
+
+UI:
+
+Show bill title & beneficiary name.
+
+For each participant:
+
+If status === "paid":
+
+Show: ✅ {name} – pagado ($amount)
+
+Else:
+
+Show: 🔴 {name} – pendiente ($amount)
+
+For debugging, also show the payment links:
+
+https://grupago.app/p/{paymentLinkId}
+
+8. WhatsApp message format (context)
+
+The app sends messages like:
+
+Hola Santiago, te toca pagar $315.00 de la cena. Paga aquí: https://grupago.app/p/gabj31
+
+Make sure that when someone hits https://grupago.app/p/gabj31, the flow described above works.
+
+9. What to deliver
+
+All necessary backend + frontend code so that:
+
+npm install
+
+npm run dev (or npm start)
+runs the app in Replit.
+
+Domain grupago.app correctly mapped to this Replit project.
+
+Route /p/:paymentLinkId fully working with:
+
+Stripe Checkout integration for “Pagar con tarjeta”.
+
+Transfer confirmation for “Pagar por transferencia”.
+
+Status propagated to the organizer dashboard.
+
+Implement and wire everything so the app is functional end-to-end in test mode.
