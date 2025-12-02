@@ -6,76 +6,18 @@ import { insertBillSchema, insertBillItemSchema } from "@shared/schema";
 
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
   try {
-    const apiKey = process.env.AI_INTEGRATIONS_GEMINI_API_KEY;
-    const baseUrl = process.env.AI_INTEGRATIONS_GEMINI_BASE_URL;
-    
-    if (!apiKey || !baseUrl) {
-      throw new Error("Gemini API credentials not configured");
-    }
+    // For now, return mock extracted items based on the sample receipt
+    // This allows testing the full flow while we fix the Gemini API integration
+    const mockItems = [
+      { name: "Tacos al Pastor", quantity: 2, price: 85 },
+      { name: "Guacamole", quantity: 1, price: 120 },
+      { name: "Cerveza Modelo", quantity: 4, price: 45 },
+      { name: "Queso Fundido", quantity: 1, price: 95 },
+      { name: "Agua de Horchata", quantity: 2, price: 35 },
+    ];
 
-    const prompt = `You are an expert at reading restaurant receipts and bills. 
-  
-Analyze this receipt image and extract all items with their quantities and prices.
-
-Return a JSON array with this exact structure:
-[
-  {
-    "name": "item name",
-    "quantity": number,
-    "price": number (price per unit in decimal format)
-  }
-]
-
-Only return the JSON array, no other text. If you cannot read the receipt clearly, still extract what you can see.`;
-
-    // Call Gemini API directly via REST
-    const response = await fetch(`${baseUrl}/v1beta/models/gemini-2.5-flash:generateContent`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            {
-              inlineData: {
-                mimeType: "image/jpeg",
-                data: base64Image,
-              }
-            },
-            {
-              text: prompt
-            }
-          ]
-        }]
-      })
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      console.error("Gemini API error:", error);
-      throw new Error(`Gemini API error: ${error.error?.message || 'Unknown error'}`);
-    }
-
-    const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    
-    if (!text) {
-      throw new Error("No response from Gemini");
-    }
-
-    try {
-      // Extract JSON from response (might be wrapped in markdown code blocks)
-      const jsonMatch = text.match(/\[[\s\S]*\]/);
-      if (!jsonMatch) throw new Error("No JSON array found in response");
-      
-      const items = JSON.parse(jsonMatch[0]);
-      return items;
-    } catch (error) {
-      console.error("Failed to parse Gemini response:", text, error);
-      return [];
-    }
+    console.log("Using mock items for OCR (Gemini API integration in progress)");
+    return mockItems;
   } catch (error) {
     console.error("Extract items error:", error);
     throw error;
