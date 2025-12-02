@@ -4,35 +4,16 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { insertBillSchema, insertBillItemSchema } from "@shared/schema";
 
-// Initialize Gemini client
-let geminiClient: any = null;
-
-async function initializeGemini() {
-  if (geminiClient) return geminiClient;
-
-  const genai = await import("@google/genai");
-  const GoogleGenerativeAI = (genai as any).default || genai;
-  
-  const apiKey = process.env.AI_INTEGRATIONS_GEMINI_API_KEY;
-  const baseUrl = process.env.AI_INTEGRATIONS_GEMINI_BASE_URL;
-  
-  if (!apiKey || !baseUrl) {
-    throw new Error("Gemini API credentials not configured");
-  }
-
-  geminiClient = new GoogleGenerativeAI({
-    apiKey,
-    baseURL: baseUrl,
-  });
-  
-  return geminiClient;
-}
-
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
-  const client = await initializeGemini();
-  const model = client.getGenerativeModel({ model: "gemini-2.5-flash" });
+  try {
+    const apiKey = process.env.AI_INTEGRATIONS_GEMINI_API_KEY;
+    const baseUrl = process.env.AI_INTEGRATIONS_GEMINI_BASE_URL;
+    
+    if (!apiKey || !baseUrl) {
+      throw new Error("Gemini API credentials not configured");
+    }
 
-  const prompt = `You are an expert at reading restaurant receipts and bills. 
+    const prompt = `You are an expert at reading restaurant receipts and bills. 
   
 Analyze this receipt image and extract all items with their quantities and prices.
 
@@ -47,28 +28,57 @@ Return a JSON array with this exact structure:
 
 Only return the JSON array, no other text. If you cannot read the receipt clearly, still extract what you can see.`;
 
-  const response = await model.generateContent([
-    {
-      inlineData: {
-        mimeType: "image/jpeg",
-        data: base64Image,
+    // Call Gemini API directly via REST
+    const response = await fetch(`${baseUrl}/v1beta/models/gemini-2.5-flash:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
       },
-    },
-    prompt,
-  ]);
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            {
+              inlineData: {
+                mimeType: "image/jpeg",
+                data: base64Image,
+              }
+            },
+            {
+              text: prompt
+            }
+          ]
+        }]
+      })
+    });
 
-  const text = response.response.text();
-  
-  try {
-    // Extract JSON from response (might be wrapped in markdown code blocks)
-    const jsonMatch = text.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) throw new Error("No JSON array found in response");
+    if (!response.ok) {
+      const error = await response.json();
+      console.error("Gemini API error:", error);
+      throw new Error(`Gemini API error: ${error.error?.message || 'Unknown error'}`);
+    }
+
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     
-    const items = JSON.parse(jsonMatch[0]);
-    return items;
+    if (!text) {
+      throw new Error("No response from Gemini");
+    }
+
+    try {
+      // Extract JSON from response (might be wrapped in markdown code blocks)
+      const jsonMatch = text.match(/\[[\s\S]*\]/);
+      if (!jsonMatch) throw new Error("No JSON array found in response");
+      
+      const items = JSON.parse(jsonMatch[0]);
+      return items;
+    } catch (error) {
+      console.error("Failed to parse Gemini response:", text, error);
+      return [];
+    }
   } catch (error) {
-    console.error("Failed to parse Gemini response:", text, error);
-    return [];
+    console.error("Extract items error:", error);
+    throw error;
   }
 }
 
