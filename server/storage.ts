@@ -1,22 +1,39 @@
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { eq, desc, and, sql, gte } from "drizzle-orm";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   throw new Error("DATABASE_URL is not set");
 }
 
-const sql = neon(databaseUrl);
-const db = drizzle(sql, { schema });
+const sqlClient = neon(databaseUrl);
+const db = drizzle(sqlClient, { schema });
 
 export interface IStorage {
-  // User operations
+  // User operations (Required for Replit Auth)
   getUser(id: string): Promise<schema.User | undefined>;
-  getUserByUsername(username: string): Promise<schema.User | undefined>;
-  createUser(user: schema.InsertUser): Promise<schema.User>;
-
+  upsertUser(user: schema.UpsertUser): Promise<schema.User>;
+  updateUserProfile(id: string, profile: schema.UpdateUserProfile): Promise<schema.User | undefined>;
+  updateStripeCustomerId(id: string, stripeCustomerId: string): Promise<void>;
+  
+  // User payment methods
+  getUserPaymentMethods(userId: string): Promise<schema.UserPaymentMethod[]>;
+  addUserPaymentMethod(method: schema.InsertUserPaymentMethod): Promise<schema.UserPaymentMethod>;
+  removeUserPaymentMethod(id: string, userId: string): Promise<void>;
+  setDefaultPaymentMethod(id: string, userId: string): Promise<void>;
+  
+  // Transactions
+  getUserTransactions(userId: string, limit?: number): Promise<schema.Transaction[]>;
+  createTransaction(transaction: schema.InsertTransaction): Promise<schema.Transaction>;
+  getUserSpendingSummary(userId: string): Promise<{ totalSpent: number; totalReceived: number; thisMonth: { spent: number; received: number } }>;
+  
+  // User groups
+  getUserGroups(userId: string): Promise<schema.UserGroup[]>;
+  createUserGroup(group: schema.InsertUserGroup): Promise<schema.UserGroup>;
+  deleteUserGroup(id: string, userId: string): Promise<void>;
+  
   // Bill operations
   createBill(bill: schema.InsertBill): Promise<schema.Bill>;
   getBill(id: string): Promise<schema.Bill | undefined>;
@@ -27,6 +44,7 @@ export interface IStorage {
   createPaymentBill(bill: schema.InsertPaymentBill, participants: schema.InsertParticipant[]): Promise<schema.PaymentBill>;
   getPaymentBill(billId: string): Promise<schema.PaymentBill | undefined>;
   getPaymentBillWithParticipants(billId: string): Promise<{ bill: schema.PaymentBill; participants: schema.Participant[] } | undefined>;
+  getUserPaymentBills(userId: string): Promise<schema.PaymentBill[]>;
 
   // Participant operations
   getParticipantByPaymentLink(paymentLinkId: string): Promise<schema.Participant | undefined>;
@@ -36,6 +54,7 @@ export interface IStorage {
 }
 
 class DbStorage implements IStorage {
+  // User operations (Required for Replit Auth)
   async getUser(id: string): Promise<schema.User | undefined> {
     const result = await db
       .select()
@@ -45,23 +64,164 @@ class DbStorage implements IStorage {
     return result[0];
   }
 
-  async getUserByUsername(username: string): Promise<schema.User | undefined> {
-    const result = await db
-      .select()
-      .from(schema.users)
-      .where(eq(schema.users.username, username))
-      .limit(1);
-    return result[0];
+  async upsertUser(userData: schema.UpsertUser): Promise<schema.User> {
+    const [user] = await db
+      .insert(schema.users)
+      .values(userData)
+      .onConflictDoUpdate({
+        target: schema.users.id,
+        set: {
+          email: userData.email,
+          firstName: userData.firstName,
+          lastName: userData.lastName,
+          profileImageUrl: userData.profileImageUrl,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return user;
   }
 
-  async createUser(insertUser: schema.InsertUser): Promise<schema.User> {
+  async updateUserProfile(id: string, profile: schema.UpdateUserProfile): Promise<schema.User | undefined> {
     const result = await db
-      .insert(schema.users)
-      .values(insertUser)
+      .update(schema.users)
+      .set({ ...profile, updatedAt: new Date() })
+      .where(eq(schema.users.id, id))
       .returning();
     return result[0];
   }
 
+  async updateStripeCustomerId(id: string, stripeCustomerId: string): Promise<void> {
+    await db
+      .update(schema.users)
+      .set({ stripeCustomerId, updatedAt: new Date() })
+      .where(eq(schema.users.id, id));
+  }
+
+  // User payment methods
+  async getUserPaymentMethods(userId: string): Promise<schema.UserPaymentMethod[]> {
+    return await db
+      .select()
+      .from(schema.userPaymentMethods)
+      .where(eq(schema.userPaymentMethods.userId, userId))
+      .orderBy(desc(schema.userPaymentMethods.isDefault));
+  }
+
+  async addUserPaymentMethod(method: schema.InsertUserPaymentMethod): Promise<schema.UserPaymentMethod> {
+    const [result] = await db
+      .insert(schema.userPaymentMethods)
+      .values(method)
+      .returning();
+    return result;
+  }
+
+  async removeUserPaymentMethod(id: string, userId: string): Promise<void> {
+    await db
+      .delete(schema.userPaymentMethods)
+      .where(and(
+        eq(schema.userPaymentMethods.id, id),
+        eq(schema.userPaymentMethods.userId, userId)
+      ));
+  }
+
+  async setDefaultPaymentMethod(id: string, userId: string): Promise<void> {
+    await db
+      .update(schema.userPaymentMethods)
+      .set({ isDefault: false })
+      .where(eq(schema.userPaymentMethods.userId, userId));
+    
+    await db
+      .update(schema.userPaymentMethods)
+      .set({ isDefault: true })
+      .where(and(
+        eq(schema.userPaymentMethods.id, id),
+        eq(schema.userPaymentMethods.userId, userId)
+      ));
+  }
+
+  // Transactions
+  async getUserTransactions(userId: string, limit = 50): Promise<schema.Transaction[]> {
+    return await db
+      .select()
+      .from(schema.transactions)
+      .where(eq(schema.transactions.userId, userId))
+      .orderBy(desc(schema.transactions.createdAt))
+      .limit(limit);
+  }
+
+  async createTransaction(transaction: schema.InsertTransaction): Promise<schema.Transaction> {
+    const [result] = await db
+      .insert(schema.transactions)
+      .values(transaction)
+      .returning();
+    return result;
+  }
+
+  async getUserSpendingSummary(userId: string): Promise<{ totalSpent: number; totalReceived: number; thisMonth: { spent: number; received: number } }> {
+    const now = new Date();
+    const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const allTransactions = await db
+      .select()
+      .from(schema.transactions)
+      .where(eq(schema.transactions.userId, userId));
+
+    const monthTransactions = allTransactions.filter(
+      t => t.createdAt && new Date(t.createdAt) >= firstDayOfMonth
+    );
+
+    const totalSpent = allTransactions
+      .filter(t => t.type === 'bill_paid' || t.type === 'pool_contribution')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const totalReceived = allTransactions
+      .filter(t => t.type === 'payment_received')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const monthSpent = monthTransactions
+      .filter(t => t.type === 'bill_paid' || t.type === 'pool_contribution')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    const monthReceived = monthTransactions
+      .filter(t => t.type === 'payment_received')
+      .reduce((sum, t) => sum + t.amount, 0);
+
+    return {
+      totalSpent,
+      totalReceived,
+      thisMonth: {
+        spent: monthSpent,
+        received: monthReceived,
+      },
+    };
+  }
+
+  // User groups
+  async getUserGroups(userId: string): Promise<schema.UserGroup[]> {
+    return await db
+      .select()
+      .from(schema.userGroups)
+      .where(eq(schema.userGroups.userId, userId));
+  }
+
+  async createUserGroup(group: schema.InsertUserGroup): Promise<schema.UserGroup> {
+    const [result] = await db
+      .insert(schema.userGroups)
+      .values(group)
+      .returning();
+    return result;
+  }
+
+  async deleteUserGroup(id: string, userId: string): Promise<void> {
+    await db
+      .delete(schema.userGroups)
+      .where(and(
+        eq(schema.userGroups.id, id),
+        eq(schema.userGroups.userId, userId)
+      ));
+  }
+
+  // Bill operations
   async createBill(insertBill: schema.InsertBill): Promise<schema.Bill> {
     const result = await db
       .insert(schema.bills)
@@ -95,6 +255,7 @@ class DbStorage implements IStorage {
       .where(eq(schema.billItems.billId, billId));
   }
 
+  // Payment bill operations
   async createPaymentBill(
     bill: schema.InsertPaymentBill,
     participants: schema.InsertParticipant[]
@@ -142,6 +303,15 @@ class DbStorage implements IStorage {
     return { bill, participants };
   }
 
+  async getUserPaymentBills(userId: string): Promise<schema.PaymentBill[]> {
+    return await db
+      .select()
+      .from(schema.paymentBills)
+      .where(eq(schema.paymentBills.userId, userId))
+      .orderBy(desc(schema.paymentBills.createdAt));
+  }
+
+  // Participant operations
   async getParticipantByPaymentLink(paymentLinkId: string): Promise<schema.Participant | undefined> {
     const result = await db
       .select()
@@ -186,47 +356,3 @@ class DbStorage implements IStorage {
 }
 
 export const storage = new DbStorage();
-
-// Seed sample data
-async function seedPaymentData() {
-  try {
-    const existingBills = await db
-      .select()
-      .from(schema.paymentBills)
-      .limit(1);
-
-    if (existingBills.length > 0) {
-      console.log("Payment bill already exists, skipping seed");
-      return;
-    }
-
-    const billResult = await storage.createPaymentBill(
-      {
-        title: "Cena del sábado – 30/11/25",
-        beneficiaryName: "Emilio",
-      },
-      [
-        {
-          name: "Santiago",
-          amount: 31500,
-          status: "pending",
-          paymentLinkId: "gabj31",
-          billId: "",
-        } as any,
-        {
-          name: "María",
-          amount: 31500,
-          status: "pending",
-          paymentLinkId: "xyz123",
-          billId: "",
-        } as any,
-      ]
-    );
-
-    console.log("Seeded sample payment bill:", billResult.id);
-  } catch (error) {
-    console.error("Failed to seed data:", error);
-  }
-}
-
-seedPaymentData();

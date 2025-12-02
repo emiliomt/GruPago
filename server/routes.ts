@@ -2,8 +2,9 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { z } from "zod";
-import { insertBillSchema, insertBillItemSchema, insertPaymentBillSchema, insertParticipantSchema } from "@shared/schema";
+import { insertBillSchema, insertBillItemSchema, insertPaymentBillSchema, insertParticipantSchema, updateUserProfileSchema, insertUserGroupSchema } from "@shared/schema";
 import { getUncachableStripeClient } from "./stripeClient";
+import { setupAuth, isAuthenticated } from "./replitAuth";
 
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
   try {
@@ -27,6 +28,222 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  // Setup authentication - Replit Auth integration
+  await setupAuth(app);
+
+  // Auth routes
+  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      res.json(user);
+    } catch (error) {
+      console.error("Error fetching user:", error);
+      res.status(500).json({ message: "Failed to fetch user" });
+    }
+  });
+
+  // User profile endpoints
+  app.put('/api/user/profile', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const profileData = updateUserProfileSchema.parse(req.body);
+      const user = await storage.updateUserProfile(userId, profileData);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      res.json(user);
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid profile data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+
+  // User spending summary
+  app.get('/api/user/summary', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const summary = await storage.getUserSpendingSummary(userId);
+      res.json(summary);
+    } catch (error) {
+      console.error("Error fetching summary:", error);
+      res.status(500).json({ message: "Failed to fetch summary" });
+    }
+  });
+
+  // User transactions
+  app.get('/api/user/transactions', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const transactions = await storage.getUserTransactions(userId, limit);
+      res.json(transactions);
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+      res.status(500).json({ message: "Failed to fetch transactions" });
+    }
+  });
+
+  // User payment methods
+  app.get('/api/user/payment-methods', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const methods = await storage.getUserPaymentMethods(userId);
+      res.json(methods);
+    } catch (error) {
+      console.error("Error fetching payment methods:", error);
+      res.status(500).json({ message: "Failed to fetch payment methods" });
+    }
+  });
+
+  app.post('/api/user/payment-methods', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      const stripe = await getUncachableStripeClient();
+      
+      // Create or get Stripe customer
+      let stripeCustomerId = user.stripeCustomerId;
+      if (!stripeCustomerId) {
+        const customer = await stripe.customers.create({
+          email: user.email || undefined,
+          name: `${user.firstName || ''} ${user.lastName || ''}`.trim() || undefined,
+          metadata: { userId },
+        });
+        stripeCustomerId = customer.id;
+        await storage.updateStripeCustomerId(userId, stripeCustomerId);
+      }
+
+      // Create SetupIntent for saving card
+      const setupIntent = await stripe.setupIntents.create({
+        customer: stripeCustomerId,
+        payment_method_types: ['card'],
+        usage: 'off_session',
+      });
+
+      res.json({
+        clientSecret: setupIntent.client_secret,
+        stripeCustomerId,
+      });
+    } catch (error) {
+      console.error("Error creating setup intent:", error);
+      res.status(500).json({ message: "Failed to create setup intent" });
+    }
+  });
+
+  app.post('/api/user/payment-methods/confirm', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { paymentMethodId, setAsDefault } = req.body;
+
+      const stripe = await getUncachableStripeClient();
+      const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId);
+
+      const method = await storage.addUserPaymentMethod({
+        userId,
+        stripePaymentMethodId: paymentMethodId,
+        type: 'card',
+        last4: paymentMethod.card?.last4 || null,
+        brand: paymentMethod.card?.brand || null,
+        isDefault: setAsDefault || false,
+      });
+
+      if (setAsDefault) {
+        await storage.setDefaultPaymentMethod(method.id, userId);
+      }
+
+      res.json(method);
+    } catch (error) {
+      console.error("Error confirming payment method:", error);
+      res.status(500).json({ message: "Failed to save payment method" });
+    }
+  });
+
+  app.delete('/api/user/payment-methods/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { id } = req.params;
+      await storage.removeUserPaymentMethod(id, userId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error removing payment method:", error);
+      res.status(500).json({ message: "Failed to remove payment method" });
+    }
+  });
+
+  app.put('/api/user/payment-methods/:id/default', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { id } = req.params;
+      await storage.setDefaultPaymentMethod(id, userId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error setting default payment method:", error);
+      res.status(500).json({ message: "Failed to set default payment method" });
+    }
+  });
+
+  // User groups
+  app.get('/api/user/groups', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const groups = await storage.getUserGroups(userId);
+      res.json(groups);
+    } catch (error) {
+      console.error("Error fetching groups:", error);
+      res.status(500).json({ message: "Failed to fetch groups" });
+    }
+  });
+
+  app.post('/api/user/groups', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const groupData = insertUserGroupSchema.parse({ ...req.body, userId });
+      const group = await storage.createUserGroup(groupData);
+      res.json(group);
+    } catch (error) {
+      console.error("Error creating group:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid group data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Failed to create group" });
+    }
+  });
+
+  app.delete('/api/user/groups/:id', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { id } = req.params;
+      await storage.deleteUserGroup(id, userId);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting group:", error);
+      res.status(500).json({ message: "Failed to delete group" });
+    }
+  });
+
+  // User payment bills (history)
+  app.get('/api/user/bills', isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const bills = await storage.getUserPaymentBills(userId);
+      res.json(bills);
+    } catch (error) {
+      console.error("Error fetching bills:", error);
+      res.status(500).json({ message: "Failed to fetch bills" });
+    }
+  });
+
   // Receipt scanning endpoint
   app.post("/api/scan", async (req, res) => {
     try {
@@ -51,9 +268,13 @@ export async function registerRoutes(
         return sum + (item.price * item.quantity);
       }, 0);
 
+      // Get user ID if authenticated
+      const userId = (req as any).user?.claims?.sub;
+
       const billData = insertBillSchema.parse({
         restaurantName: "Scanned Receipt",
         total: total.toString(),
+        userId: userId || null,
       });
 
       const bill = await storage.createBill(billData);
@@ -92,6 +313,56 @@ export async function registerRoutes(
     }
   });
 
+  // Create payment bill with participants (now with user linking)
+  app.post("/api/bills", async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const { title, beneficiaryName, participants } = req.body;
+
+      const billData = insertPaymentBillSchema.parse({
+        title,
+        beneficiaryName,
+        userId: userId || null,
+      });
+
+      const participantsData = participants.map((p: any) =>
+        insertParticipantSchema.parse({
+          name: p.name,
+          amount: Math.round(p.amount * 100),
+          status: "pending",
+          paymentLinkId: Math.random().toString(36).substr(2, 9),
+          billId: "",
+        })
+      );
+
+      const bill = await storage.createPaymentBill(billData, participantsData);
+
+      // Create transaction record if user is authenticated
+      if (userId) {
+        const totalAmount = participantsData.reduce((sum: number, p: any) => sum + p.amount, 0);
+        await storage.createTransaction({
+          userId,
+          type: "bill_created",
+          amount: totalAmount,
+          description: title,
+          location: beneficiaryName,
+          relatedBillId: bill.id,
+          status: "completed",
+        });
+      }
+
+      const result = await storage.getPaymentBillWithParticipants(bill.id);
+
+      return res.json({
+        billId: bill.id,
+        ...result,
+      });
+    } catch (error) {
+      console.error("Error creating bill:", error);
+      return res.status(500).json({ error: "Failed to create bill" });
+    }
+  });
+
   // Payment Link endpoints
   app.get("/api/bill/:billId/summary", async (req, res) => {
     try {
@@ -110,7 +381,7 @@ export async function registerRoutes(
         participants: participants.map(p => ({
           id: p.id,
           name: p.name,
-          amount: p.amount / 100, // Convert from cents to decimal
+          amount: p.amount / 100,
           status: p.status,
           paymentLinkId: p.paymentLinkId,
         })),
@@ -138,7 +409,7 @@ export async function registerRoutes(
 
       return res.json({
         participantName: participant.name,
-        amount: participant.amount / 100, // Convert from cents to decimal
+        amount: participant.amount / 100,
         beneficiaryName: bill.beneficiaryName,
         concept: bill.title,
         status: participant.status,
@@ -169,7 +440,7 @@ export async function registerRoutes(
 
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
-        customer_email: `${participant.name.toLowerCase()}@groupago.local`,
+        customer_email: `${participant.name.toLowerCase().replace(/\s+/g, '')}@grupago.local`,
         line_items: [
           {
             price_data: {
@@ -227,7 +498,6 @@ export async function registerRoutes(
       return res.status(500).json({ error: "Failed to confirm transfer" });
     }
   });
-
 
   return httpServer;
 }

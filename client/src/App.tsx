@@ -16,11 +16,11 @@ import History from "@/pages/history";
 import Pools from "@/pages/pools";
 import Pay from "@/pages/pay";
 import Organizer from "@/pages/organizer";
+import Profile from "@/pages/profile";
 
 function Router() {
   const [location] = useLocation();
   
-  // Payment pages don't use the layout
   const isPaymentPage = location?.startsWith('/p/') || location?.startsWith('/organizer/');
 
   if (isPaymentPage) {
@@ -44,6 +44,7 @@ function Router() {
         <Route path="/groups" component={Groups} />
         <Route path="/history" component={History} />
         <Route path="/pools" component={Pools} />
+        <Route path="/profile" component={Profile} />
         <Route component={NotFound} />
       </Switch>
     </Layout>
