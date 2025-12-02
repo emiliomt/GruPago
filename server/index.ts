@@ -12,6 +12,18 @@ declare module "http" {
   }
 }
 
+// Raw body for Stripe webhooks
+app.use(
+  express.raw({ type: "application/octet-stream", limit: "50mb" }),
+  (req, res, next) => {
+    // Store raw body for webhook signature verification
+    if (req.path === "/webhooks/stripe") {
+      req.rawBody = req.body;
+    }
+    next();
+  }
+);
+
 app.use(
   express.json({
     limit: '50mb',

@@ -62,3 +62,8 @@ waitForPort = 5000
 [agent]
 mockupState = "FULLSTACK"
 integrations = ["javascript_gemini_ai_integrations:1.0.0"]
+
+[userenv]
+
+[userenv.shared]
+BASE_URL = "https://grupago.app"

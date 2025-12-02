@@ -1,159 +1,232 @@
-import { type User, type InsertUser, type Bill, type InsertBill, type BillItem, type InsertBillItem, type Participant, type PaymentBill } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
+import * as schema from "@shared/schema";
+import { eq } from "drizzle-orm";
 
-export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
-  createBill(bill: InsertBill): Promise<Bill>;
-  getBill(id: string): Promise<Bill | undefined>;
-  addBillItems(items: InsertBillItem[]): Promise<BillItem[]>;
-  getBillItems(billId: string): Promise<BillItem[]>;
-  getPaymentBill(billId: string): Promise<PaymentBill | undefined>;
-  createPaymentBill(bill: PaymentBill): Promise<PaymentBill>;
-  getParticipantByPaymentLink(paymentLinkId: string): Promise<Participant | undefined>;
-  updateParticipantStatus(paymentLinkId: string, status: "paid" | "pending"): Promise<Participant | undefined>;
-  getAllPaymentBills(): Promise<PaymentBill[]>;
+let db: ReturnType<typeof drizzle>;
+
+if (!db) {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is not set");
+  }
+  const sql = neon(databaseUrl);
+  db = drizzle(sql, { schema });
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private bills: Map<string, Bill>;
-  private billItems: Map<string, BillItem>;
-  private paymentBills: Map<string, PaymentBill>;
-  private paymentLinkMap: Map<string, { billId: string; participantId: string }>;
+export interface IStorage {
+  // User operations
+  getUser(id: string): Promise<schema.User | undefined>;
+  getUserByUsername(username: string): Promise<schema.User | undefined>;
+  createUser(user: schema.InsertUser): Promise<schema.User>;
 
-  constructor() {
-    this.users = new Map();
-    this.bills = new Map();
-    this.billItems = new Map();
-    this.paymentBills = new Map();
-    this.paymentLinkMap = new Map();
+  // Bill operations
+  createBill(bill: schema.InsertBill): Promise<schema.Bill>;
+  getBill(id: string): Promise<schema.Bill | undefined>;
+  addBillItems(items: schema.InsertBillItem[]): Promise<schema.BillItem[]>;
+  getBillItems(billId: string): Promise<schema.BillItem[]>;
+
+  // Payment bill operations
+  createPaymentBill(bill: schema.InsertPaymentBill, participants: schema.InsertParticipant[]): Promise<schema.PaymentBill>;
+  getPaymentBill(billId: string): Promise<schema.PaymentBill | undefined>;
+  getPaymentBillWithParticipants(billId: string): Promise<{ bill: schema.PaymentBill; participants: schema.Participant[] } | undefined>;
+
+  // Participant operations
+  getParticipantByPaymentLink(paymentLinkId: string): Promise<schema.Participant | undefined>;
+  updateParticipantStatus(paymentLinkId: string, status: "paid" | "pending"): Promise<schema.Participant | undefined>;
+  updateParticipantStripeSession(paymentLinkId: string, stripeSessionId: string): Promise<schema.Participant | undefined>;
+  getParticipantByStripeSessionId(sessionId: string): Promise<schema.Participant | undefined>;
+}
+
+class DbStorage implements IStorage {
+  async getUser(id: string): Promise<schema.User | undefined> {
+    const result = await db
+      .select()
+      .from(schema.users)
+      .where(eq(schema.users.id, id))
+      .limit(1);
+    return result[0];
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getUserByUsername(username: string): Promise<schema.User | undefined> {
+    const result = await db
+      .select()
+      .from(schema.users)
+      .where(eq(schema.users.username, username))
+      .limit(1);
+    return result[0];
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createUser(insertUser: schema.InsertUser): Promise<schema.User> {
+    const result = await db
+      .insert(schema.users)
+      .values(insertUser)
+      .returning();
+    return result[0];
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async createBill(insertBill: schema.InsertBill): Promise<schema.Bill> {
+    const result = await db
+      .insert(schema.bills)
+      .values(insertBill)
+      .returning();
+    return result[0];
   }
 
-  async createBill(insertBill: InsertBill): Promise<Bill> {
-    const id = randomUUID();
-    const bill: Bill = {
-      ...insertBill,
-      id,
-      userId: null,
-      createdAt: new Date().toISOString(),
-    };
-    this.bills.set(id, bill);
-    return bill;
+  async getBill(id: string): Promise<schema.Bill | undefined> {
+    const result = await db
+      .select()
+      .from(schema.bills)
+      .where(eq(schema.bills.id, id))
+      .limit(1);
+    return result[0];
   }
 
-  async getBill(id: string): Promise<Bill | undefined> {
-    return this.bills.get(id);
-  }
-
-  async addBillItems(items: InsertBillItem[]): Promise<BillItem[]> {
-    const result: BillItem[] = [];
-    for (const item of items) {
-      const id = randomUUID();
-      const billItem: BillItem = { ...item, id, quantity: item.quantity || 1 };
-      this.billItems.set(id, billItem);
-      result.push(billItem);
-    }
+  async addBillItems(items: schema.InsertBillItem[]): Promise<schema.BillItem[]> {
+    if (items.length === 0) return [];
+    const result = await db
+      .insert(schema.billItems)
+      .values(items)
+      .returning();
     return result;
   }
 
-  async getBillItems(billId: string): Promise<BillItem[]> {
-    return Array.from(this.billItems.values()).filter(
-      (item) => item.billId === billId,
-    );
+  async getBillItems(billId: string): Promise<schema.BillItem[]> {
+    return await db
+      .select()
+      .from(schema.billItems)
+      .where(eq(schema.billItems.billId, billId));
   }
 
-  async getPaymentBill(billId: string): Promise<PaymentBill | undefined> {
-    return this.paymentBills.get(billId);
-  }
+  async createPaymentBill(
+    bill: schema.InsertPaymentBill,
+    participants: schema.InsertParticipant[]
+  ): Promise<schema.PaymentBill> {
+    const result = await db
+      .insert(schema.paymentBills)
+      .values(bill)
+      .returning();
+    const paymentBill = result[0];
 
-  async createPaymentBill(bill: PaymentBill): Promise<PaymentBill> {
-    this.paymentBills.set(bill.id, bill);
-    for (const participant of bill.participants) {
-      this.paymentLinkMap.set(participant.paymentLinkId, {
-        billId: bill.id,
-        participantId: participant.id,
-      });
+    if (participants.length > 0) {
+      const participantsToInsert = participants.map(p => ({
+        ...p,
+        billId: paymentBill.id,
+      }));
+      await db
+        .insert(schema.participants)
+        .values(participantsToInsert);
     }
-    return bill;
+
+    return paymentBill;
   }
 
-  async getParticipantByPaymentLink(paymentLinkId: string): Promise<Participant | undefined> {
-    const mapping = this.paymentLinkMap.get(paymentLinkId);
-    if (!mapping) return undefined;
+  async getPaymentBill(billId: string): Promise<schema.PaymentBill | undefined> {
+    const result = await db
+      .select()
+      .from(schema.paymentBills)
+      .where(eq(schema.paymentBills.id, billId))
+      .limit(1);
+    return result[0];
+  }
 
-    const bill = this.paymentBills.get(mapping.billId);
+  async getPaymentBillWithParticipants(
+    billId: string
+  ): Promise<{ bill: schema.PaymentBill; participants: schema.Participant[] } | undefined> {
+    const bill = await this.getPaymentBill(billId);
     if (!bill) return undefined;
 
-    return bill.participants.find(p => p.id === mapping.participantId);
+    const participants = await db
+      .select()
+      .from(schema.participants)
+      .where(eq(schema.participants.billId, billId));
+
+    return { bill, participants };
   }
 
-  async updateParticipantStatus(paymentLinkId: string, status: "paid" | "pending"): Promise<Participant | undefined> {
-    const mapping = this.paymentLinkMap.get(paymentLinkId);
-    if (!mapping) return undefined;
-
-    const bill = this.paymentBills.get(mapping.billId);
-    if (!bill) return undefined;
-
-    const participant = bill.participants.find(p => p.id === mapping.participantId);
-    if (!participant) return undefined;
-
-    participant.status = status;
-    return participant;
+  async getParticipantByPaymentLink(paymentLinkId: string): Promise<schema.Participant | undefined> {
+    const result = await db
+      .select()
+      .from(schema.participants)
+      .where(eq(schema.participants.paymentLinkId, paymentLinkId))
+      .limit(1);
+    return result[0];
   }
 
-  async getAllPaymentBills(): Promise<PaymentBill[]> {
-    return Array.from(this.paymentBills.values());
+  async updateParticipantStatus(
+    paymentLinkId: string,
+    status: "paid" | "pending"
+  ): Promise<schema.Participant | undefined> {
+    const result = await db
+      .update(schema.participants)
+      .set({ status })
+      .where(eq(schema.participants.paymentLinkId, paymentLinkId))
+      .returning();
+    return result[0];
+  }
+
+  async updateParticipantStripeSession(
+    paymentLinkId: string,
+    stripeSessionId: string
+  ): Promise<schema.Participant | undefined> {
+    const result = await db
+      .update(schema.participants)
+      .set({ stripeSessionId })
+      .where(eq(schema.participants.paymentLinkId, paymentLinkId))
+      .returning();
+    return result[0];
+  }
+
+  async getParticipantByStripeSessionId(sessionId: string): Promise<schema.Participant | undefined> {
+    const result = await db
+      .select()
+      .from(schema.participants)
+      .where(eq(schema.participants.stripeSessionId, sessionId))
+      .limit(1);
+    return result[0];
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DbStorage();
 
 // Seed sample data
 async function seedPaymentData() {
-  const billId = randomUUID();
-  const sampleBill: PaymentBill = {
-    id: billId,
-    title: "Cuenta Bar X – 30/11/25",
-    beneficiaryName: "Emilio",
-    createdAt: new Date(),
-    participants: [
-      {
-        id: randomUUID(),
-        name: "Juan",
-        amount: 430,
-        status: "pending",
-        paymentLinkId: randomUUID(),
-      },
-      {
-        id: randomUUID(),
-        name: "María",
-        amount: 430,
-        status: "pending",
-        paymentLinkId: randomUUID(),
-      },
-    ],
-  };
+  try {
+    const existingBills = await db
+      .select()
+      .from(schema.paymentBills)
+      .limit(1);
 
-  await storage.createPaymentBill(sampleBill);
+    if (existingBills.length > 0) {
+      console.log("Payment bill already exists, skipping seed");
+      return;
+    }
+
+    const billResult = await storage.createPaymentBill(
+      {
+        title: "Cena del sábado – 30/11/25",
+        beneficiaryName: "Emilio",
+      },
+      [
+        {
+          name: "Santiago",
+          amount: 31500, // $315.00 in cents
+          status: "pending",
+          paymentLinkId: "gabj31",
+        },
+        {
+          name: "María",
+          amount: 31500, // $315.00 in cents
+          status: "pending",
+          paymentLinkId: "xyz123",
+        },
+      ]
+    );
+
+    console.log("Seeded sample payment bill:", billResult.id);
+  } catch (error) {
+    console.error("Failed to seed data:", error);
+  }
 }
 
-seedPaymentData().catch(err => console.error("Failed to seed data:", err));
+seedPaymentData();

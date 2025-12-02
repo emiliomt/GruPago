@@ -25,6 +25,25 @@ export const billItems = pgTable("bill_items", {
   quantity: integer("quantity").notNull().default(1),
 });
 
+// Payment app tables
+export const paymentBills = pgTable("payment_bills", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  title: text("title").notNull(),
+  beneficiaryName: text("beneficiary_name").notNull(),
+  createdAt: text("created_at").default(sql`now()`),
+});
+
+export const participants = pgTable("participants", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  billId: varchar("bill_id").notNull().references(() => paymentBills.id),
+  name: text("name").notNull(),
+  amount: integer("amount").notNull(), // stored in cents
+  status: text("status").default("pending").notNull(), // "pending" | "paid"
+  paymentLinkId: text("payment_link_id").notNull().unique(),
+  stripeSessionId: text("stripe_session_id"),
+  createdAt: text("created_at").default(sql`now()`),
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -42,26 +61,23 @@ export const insertBillItemSchema = createInsertSchema(billItems).omit({
   quantity: z.number().default(1),
 }));
 
+export const insertPaymentBillSchema = createInsertSchema(paymentBills).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertParticipantSchema = createInsertSchema(participants).omit({
+  id: true,
+  createdAt: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type Bill = typeof bills.$inferSelect;
 export type BillItem = typeof billItems.$inferSelect;
 export type InsertBill = z.infer<typeof insertBillSchema>;
 export type InsertBillItem = z.infer<typeof insertBillItemSchema>;
-
-// Payment Link Models (in-memory)
-export type Participant = {
-  id: string;
-  name: string;
-  amount: number;
-  status: "pending" | "paid";
-  paymentLinkId: string;
-};
-
-export type PaymentBill = {
-  id: string;
-  title: string;
-  beneficiaryName: string;
-  createdAt: Date;
-  participants: Participant[];
-};
+export type PaymentBill = typeof paymentBills.$inferSelect;
+export type Participant = typeof participants.$inferSelect;
+export type InsertPaymentBill = z.infer<typeof insertPaymentBillSchema>;
+export type InsertParticipant = z.infer<typeof insertParticipantSchema>;

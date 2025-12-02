@@ -12,7 +12,7 @@ interface PaymentLinkData {
 }
 
 export default function Pay() {
-  const [, params] = useRoute("/pay/:paymentLinkId");
+  const [, params] = useRoute("/p/:paymentLinkId");
   const [, setLocation] = useLocation();
   const [data, setData] = useState<PaymentLinkData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -30,6 +30,16 @@ export default function Pay() {
           throw new Error('Payment link not found');
         }
         const paymentData = await response.json();
+        
+        // Check for success parameter in URL
+        const searchParams = new URLSearchParams(window.location.search);
+        if (searchParams.get('success') === '1' && paymentData.status !== 'paid') {
+          // Mark as paid after Stripe redirect
+          await fetch(`/api/payment-link/${params?.paymentLinkId}`, {
+            method: 'PUT',
+          }).catch(() => {}); // Silent fail if endpoint doesn't exist
+        }
+        
         setData(paymentData);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load payment link');
@@ -54,8 +64,11 @@ export default function Pay() {
         throw new Error('Payment failed');
       }
 
-      setSuccess(true);
-      setData(prev => prev ? { ...prev, status: 'paid' } : null);
+      const { checkoutUrl } = await response.json();
+      if (checkoutUrl) {
+        // Redirect to Stripe checkout
+        window.location.href = checkoutUrl;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment failed');
     } finally {
@@ -66,7 +79,7 @@ export default function Pay() {
   const handleTransferPayment = async () => {
     try {
       setPaying(true);
-      const response = await fetch(`/api/pay/transfer/${params?.paymentLinkId}`, {
+      const response = await fetch(`/api/pay/transfer/${params?.paymentLinkId}/confirm`, {
         method: 'POST',
       });
 

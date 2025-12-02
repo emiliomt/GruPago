@@ -21,12 +21,12 @@ function Router() {
   const [location] = useLocation();
   
   // Payment pages don't use the layout
-  const isPaymentPage = location?.startsWith('/pay/') || location?.startsWith('/organizer/');
+  const isPaymentPage = location?.startsWith('/p/') || location?.startsWith('/organizer/');
 
   if (isPaymentPage) {
     return (
       <Switch>
-        <Route path="/pay/:paymentLinkId" component={Pay} />
+        <Route path="/p/:paymentLinkId" component={Pay} />
         <Route path="/organizer/:billId" component={Organizer} />
         <Route component={NotFound} />
       </Switch>

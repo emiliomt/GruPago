@@ -138,10 +138,10 @@ export default function Organizer() {
                 <p className="text-xs text-gray-600 mb-1">Payment Link:</p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 text-xs break-all bg-white p-2 rounded border border-gray-200">
-                    /pay/{participant.paymentLinkId}
+                    https://grupago.app/p/{participant.paymentLinkId}
                   </code>
                   <button
-                    onClick={() => copyToClipboard(`/pay/${participant.paymentLinkId}`, `link-${index}`)}
+                    onClick={() => copyToClipboard(`https://grupago.app/p/${participant.paymentLinkId}`, `link-${index}`)}
                     className="p-2 hover:bg-white rounded transition"
                     data-testid={`button-copy-link-${index}`}
                   >
@@ -156,7 +156,7 @@ export default function Organizer() {
 
               {participant.status !== 'paid' && (
                 <a
-                  href={`/pay/${participant.paymentLinkId}`}
+                  href={`/p/${participant.paymentLinkId}`}
                   className="block text-center text-sm font-bold text-primary hover:text-primary/80 p-2 rounded hover:bg-primary/5"
                   data-testid={`link-payment-${index}`}
                 >
