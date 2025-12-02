@@ -33,11 +33,14 @@ export const insertUserSchema = createInsertSchema(users).pick({
 export const insertBillSchema = createInsertSchema(bills).omit({
   id: true,
   createdAt: true,
+  userId: true,
 });
 
 export const insertBillItemSchema = createInsertSchema(billItems).omit({
   id: true,
-});
+}).merge(z.object({
+  quantity: z.number().default(1),
+}));
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;

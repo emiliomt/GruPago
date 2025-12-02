@@ -10,7 +10,8 @@ let geminiClient: any = null;
 async function initializeGemini() {
   if (geminiClient) return geminiClient;
 
-  const { GoogleGenerativeAI } = await import("@google/genai");
+  const genai = await import("@google/genai");
+  const GoogleGenerativeAI = (genai as any).default || genai;
   
   const apiKey = process.env.AI_INTEGRATIONS_GEMINI_API_KEY;
   const baseUrl = process.env.AI_INTEGRATIONS_GEMINI_BASE_URL;

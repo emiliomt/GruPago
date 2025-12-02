@@ -44,6 +44,7 @@ export class MemStorage implements IStorage {
     const bill: Bill = {
       ...insertBill,
       id,
+      userId: null,
       createdAt: new Date().toISOString(),
     };
     this.bills.set(id, bill);
@@ -58,7 +59,7 @@ export class MemStorage implements IStorage {
     const result: BillItem[] = [];
     for (const item of items) {
       const id = randomUUID();
-      const billItem: BillItem = { ...item, id };
+      const billItem: BillItem = { ...item, id, quantity: item.quantity || 1 };
       this.billItems.set(id, billItem);
       result.push(billItem);
     }
