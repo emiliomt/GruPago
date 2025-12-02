@@ -3,11 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { z } from "zod";
 import { insertBillSchema, insertBillItemSchema, insertPaymentBillSchema, insertParticipantSchema } from "@shared/schema";
-import Stripe from "stripe";
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-  apiVersion: "2025-11-17.clover",
-});
+import { getUncachableStripeClient } from "./stripeClient";
 
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
   try {
@@ -169,6 +165,7 @@ export async function registerRoutes(
       }
 
       const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
+      const stripe = await getUncachableStripeClient();
 
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
@@ -181,7 +178,7 @@ export async function registerRoutes(
                 name: `Payment for: ${bill.title}`,
                 description: `Payee: ${bill.beneficiaryName}`,
               },
-              unit_amount: participant.amount, // Already in cents
+              unit_amount: participant.amount,
             },
             quantity: 1,
           },
@@ -193,7 +190,6 @@ export async function registerRoutes(
         },
       });
 
-      // Store the Stripe session ID
       if (session.id) {
         await storage.updateParticipantStripeSession(paymentLinkId, session.id);
       }
@@ -232,42 +228,6 @@ export async function registerRoutes(
     }
   });
 
-  // Stripe webhook endpoint
-  app.post("/webhooks/stripe", async (req, res) => {
-    const sig = req.headers["stripe-signature"] as string;
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-    if (!webhookSecret) {
-      console.warn("STRIPE_WEBHOOK_SECRET not configured");
-      return res.status(400).json({ error: "Webhook secret not configured" });
-    }
-
-    try {
-      const event = stripe.webhooks.constructEvent(
-        req.rawBody as Buffer,
-        sig,
-        webhookSecret
-      );
-
-      if (event.type === "checkout.session.completed") {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const paymentLinkId = session.metadata?.paymentLinkId;
-
-        if (paymentLinkId) {
-          const participant = await storage.getParticipantByPaymentLink(paymentLinkId);
-          if (participant) {
-            await storage.updateParticipantStatus(paymentLinkId, "paid");
-            console.log(`Payment marked as paid for participant: ${paymentLinkId}`);
-          }
-        }
-      }
-
-      return res.json({ received: true });
-    } catch (error) {
-      console.error("Webhook error:", error);
-      return res.status(400).json({ error: "Invalid webhook signature" });
-    }
-  });
 
   return httpServer;
 }
