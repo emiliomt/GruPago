@@ -1,0 +1,226 @@
+✅ Prompt for Replit Agent (User Profiles + Expense Summary)
+
+TASK:
+Add a full User Profile System to GruPago so users can save personal info, payment preferences, and view historical spending. Build backend + frontend flows accordingly.
+
+1. Create User Accounts & Profiles
+User Auth
+
+Implement:
+
+Email + password login (Supabase / Firebase Auth)
+
+Magic link login (optional)
+
+Guest mode that later prompts to “Create an account to save your activity”
+
+Profile Fields
+
+Each user profile should include:
+
+Name
+
+Phone number (required for WhatsApp flows)
+
+Default currency (MXN now, but scalable)
+
+Preferred payment method (card / SPEI)
+
+Saved payment details (PCI-safe tokenized card, bank alias/CLABE)
+
+Profile photo (optional)
+
+Default tip percentage (0–20%)
+
+Typical group size (for UX personalization)
+
+Database tables required:
+
+users
+
+user_payment_preferences
+
+user_settings
+
+user_profile_photos (optional)
+
+user_sessions
+
+2. Track All User Expenses + Summary Dashboard
+
+Create a “Mi Actividad” / “Mi Resumen” dashboard with:
+
+A. Personal Insights
+
+Total gastado este mes
+
+Total cobrado / recibido
+
+Personas con las que más divide cuentas
+
+Lugares más frecuentes (Bar X, Antro Y)
+
+Gráfica semanal / mensual (bar chart or line)
+
+B. Transaction History
+
+Log every event:
+
+Created bill
+
+Paid bill
+
+Outstanding requests
+
+Payment method used
+
+Timestamp and location
+
+Tables needed:
+
+transactions
+
+bill_items
+
+bill_participants
+
+3. Saved Payment Details
+
+Add a “Métodos de Pago” section in the user profile:
+
+Save a tokenized card (Stripe)
+
+Save a SPEI account (CLABE, alias)
+
+Set default payment method
+
+Auto-fill payment screens
+
+Stripe integration:
+
+Use Stripe’s setup_intents to store reusable card tokens.
+
+Store only Stripe’s payment_method_id (never card numbers).
+
+4. UX Changes
+Homepage (logged-in):
+
+Replace the current view with:
+
+Hola, [Nombre] 👋
+
+“Este mes has gastado $X y has cobrado $Y.”
+
+Quick actions:
+
+Nueva Cuenta
+
+Ver Resumen
+
+Métodos de Pago
+
+Historial
+
+Pools / Vaquitas
+
+If not logged in → show onboarding modal.
+
+✨ Suggested Additional Features (High-Value Additions)
+
+These features increase retention, virality, and revenue:
+
+1. Smart Autocomplete for Frequent Friends
+
+GruPago detects:
+
+Friends you split most with
+
+Groups you often go out with ("Los Jueves", "Roommates", "Viaje Cancún")
+
+UX:
+
+“¿Dividiendo otra vez con Dani, Fer y Paulina? Crear grupo rápido.”
+
+2. Auto-generated WhatsApp messages (more personal)
+
+Users can choose from preset tones:
+
+Formal
+
+Casual
+
+Funny
+
+“No seas codo 😎” mode
+
+3. Monthly Budgeting + Spending Categories
+
+Break down:
+
+Restaurantes
+
+Bares/Antros
+
+Viajes
+
+Compras compartidas
+
+Servicios / renta
+
+Pie charts + personalized insights.
+
+4. Auto-Split Rules
+
+Users can set:
+
+Always ask for tip
+
+Always round amounts
+
+Always divide equally unless otherwise specified
+
+5. Loyalty Rewards (cashback for paying with card)
+
+Negotiate with PSP or businesses:
+
+$10 MXN cashback per payment
+
+Discounts at certain bars/restaurants
+
+This encourages using card → your revenue increases.
+
+6. Shared Pools (Vaquitas) with Goal Tracker
+
+For each pool:
+
+Goal progress bar
+
+Who has paid / pending
+
+Auto-reminders
+
+QR code for external people to contribute
+
+7. Integration with Bank Notifications (optional future)
+
+Users forward their bank email receipts → GruPago extracts:
+
+Total
+
+Merchant
+
+Timestamp
+
+Amount paid
+
+Splitting suggestions
+
+8. Receipt OCR
+
+Upload a photo of a ticket → auto-split items.
+
+9. AI Insights
+
+Add sections like:
+
+“Parece que casi siempre tú pagas. ¿Quieres activar recordatorios automáticos?”
