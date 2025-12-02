@@ -3,16 +3,13 @@ import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "@shared/schema";
 import { eq } from "drizzle-orm";
 
-let db: ReturnType<typeof drizzle>;
-
-if (!db) {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    throw new Error("DATABASE_URL is not set");
-  }
-  const sql = neon(databaseUrl);
-  db = drizzle(sql, { schema });
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is not set");
 }
+
+const sql = neon(databaseUrl);
+const db = drizzle(sql, { schema });
 
 export interface IStorage {
   // User operations
@@ -112,6 +109,7 @@ class DbStorage implements IStorage {
       const participantsToInsert = participants.map(p => ({
         ...p,
         billId: paymentBill.id,
+        status: p.status || "pending",
       }));
       await db
         .insert(schema.participants)
@@ -210,16 +208,18 @@ async function seedPaymentData() {
       [
         {
           name: "Santiago",
-          amount: 31500, // $315.00 in cents
+          amount: 31500,
           status: "pending",
           paymentLinkId: "gabj31",
-        },
+          billId: "",
+        } as any,
         {
           name: "María",
-          amount: 31500, // $315.00 in cents
+          amount: 31500,
           status: "pending",
           paymentLinkId: "xyz123",
-        },
+          billId: "",
+        } as any,
       ]
     );
 
