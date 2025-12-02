@@ -14,6 +14,8 @@ export type Participant = {
   avatar?: string;
   isPaid: boolean;
   isHost?: boolean;
+  paymentLinkId?: string;
+  amount?: number;
 };
 
 export type Group = {
@@ -54,6 +56,7 @@ type BillContextType = {
   pools: Pool[];
   tax: number;
   tip: number;
+  billId?: string;
   setItems: (items: BillItem[]) => void;
   setParticipants: (participants: Participant[]) => void;
   addParticipant: (name: string, isHost?: boolean) => void;
@@ -64,6 +67,8 @@ type BillContextType = {
   createGroup: (name: string, members: string[], type: 'permanent' | 'temporary') => void;
   createPool: (name: string, amount: number, members: string[]) => void;
   togglePoolPayment: (poolId: string, memberName: string) => void;
+  setBillId: (billId: string) => void;
+  updateParticipantsWithPaymentLinks: (participants: Participant[]) => void;
 };
 
 const BillContext = createContext<BillContextType | undefined>(undefined);
@@ -113,6 +118,7 @@ export function BillProvider({ children }: { children: ReactNode }) {
   const [history] = useState<HistoryItem[]>(MOCK_HISTORY);
   const [pools, setPools] = useState<Pool[]>(MOCK_POOLS);
   const [tip, setTip] = useState(10);
+  const [billId, setBillId] = useState<string>();
 
   const addParticipant = (name: string, isHost = false) => {
     const newParticipant = {
@@ -190,6 +196,10 @@ export function BillProvider({ children }: { children: ReactNode }) {
       }));
   };
 
+  const updateParticipantsWithPaymentLinks = (updatedParticipants: Participant[]) => {
+    setParticipants(updatedParticipants);
+  };
+
   return (
     <BillContext.Provider value={{ 
       items, setItems, participants, setParticipants, 
@@ -197,7 +207,8 @@ export function BillProvider({ children }: { children: ReactNode }) {
       tax: 0.16, tip, setTip,
       groups, createGroup,
       history,
-      pools, createPool, togglePoolPayment
+      pools, createPool, togglePoolPayment,
+      billId, setBillId, updateParticipantsWithPaymentLinks
     }}>
       {children}
     </BillContext.Provider>

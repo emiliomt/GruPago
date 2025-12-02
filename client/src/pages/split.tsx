@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { useBill } from '@/lib/store';
-import { Plus, CheckCircle2, Circle, UserPlus, Trash2, Users } from 'lucide-react';
+import { Plus, CheckCircle2, Circle, UserPlus, Trash2, Users, Loader2 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import {
@@ -17,9 +17,11 @@ import avatar1 from '@assets/generated_images/user_avatar_young_man.png';
 import avatar2 from '@assets/generated_images/user_avatar_young_woman.png';
 
 export default function Split() {
-  const { items, participants, addParticipant, assignItem, removeItemAssignment, groups } = useBill();
+  const { items, participants, addParticipant, assignItem, removeItemAssignment, groups, setBillId, updateParticipantsWithPaymentLinks } = useBill();
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [isGroupDialogOpen, setIsGroupDialogOpen] = useState(false);
+  const [, setLocation] = useLocation();
+  const [creating, setCreating] = useState(false);
 
   const handleAddFriend = () => {
     const names = ['Sofia', 'Mateo', 'Valentina', 'Santiago', 'Camila'];
@@ -190,11 +192,60 @@ export default function Split() {
       {/* Floating Continue */}
       {items.every(i => i.assignedTo.length > 0) && (
           <div className="fixed bottom-24 left-0 right-0 px-4 flex justify-center pointer-events-none">
-              <Link href="/share">
-                <a className="brutal-btn text-xl py-4 px-12 shadow-brutal-lg pointer-events-auto animate-in slide-in-from-bottom-4">
-                    Ver Cuenta Final →
-                </a>
-              </Link>
+              <button 
+                onClick={async () => {
+                  setCreating(true);
+                  try {
+                    const total = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+                    const participantsList = participants
+                      .filter(p => !p.isHost)
+                      .map(p => {
+                        let amount = 0;
+                        items.forEach(item => {
+                          if (item.assignedTo.includes(p.id)) {
+                            amount += (item.price * item.quantity) / item.assignedTo.length;
+                          }
+                        });
+                        return { name: p.name, amount };
+                      });
+
+                    const response = await fetch('/api/bills', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        title: 'Bill Split',
+                        beneficiaryName: participants.find(p => p.isHost)?.name || 'Organizer',
+                        participants: participantsList
+                      })
+                    });
+
+                    if (!response.ok) throw new Error('Failed to create bill');
+                    const data = await response.json();
+                    
+                    setBillId(data.billId);
+                    if (data.participants) {
+                      const updatedParticipants = participants.map(p => {
+                        const serverParticipant = data.participants.find((sp: any) => sp.name === p.name);
+                        return serverParticipant 
+                          ? { ...p, paymentLinkId: serverParticipant.paymentLinkId, amount: serverParticipant.amount / 100 }
+                          : p;
+                      });
+                      updateParticipantsWithPaymentLinks(updatedParticipants);
+                    }
+                    
+                    setLocation('/share');
+                  } catch (error) {
+                    console.error('Error creating bill:', error);
+                  } finally {
+                    setCreating(false);
+                  }
+                }}
+                className="brutal-btn text-xl py-4 px-12 shadow-brutal-lg pointer-events-auto animate-in slide-in-from-bottom-4 flex items-center gap-2"
+                disabled={creating}
+              >
+                {creating ? <Loader2 className="animate-spin" size={20} /> : '→'}
+                Ver Cuenta Final
+              </button>
           </div>
       )}
     </div>

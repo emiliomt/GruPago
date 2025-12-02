@@ -26,8 +26,8 @@ export default function SharePage() {
     setTimeout(() => setCopied(null), 2000);
   };
 
-  const handleWhatsApp = (participantName: string, amount: number, participantId: string) => {
-      const text = `Hola ${participantName}, te toca pagar $${amount.toFixed(2)} de la cena. Paga aquí: ${window.location.origin}/p/${participantId}`;
+  const handleWhatsApp = (participantName: string, amount: number, paymentLinkId: string) => {
+      const text = `Hola ${participantName}, te toca pagar $${amount.toFixed(2)} de la cena. Paga aquí: ${window.location.origin}/p/${paymentLinkId}`;
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -53,27 +53,32 @@ export default function SharePage() {
                 <span className="font-display font-bold text-xl">${total.toFixed(2)}</span>
               </div>
               
-              {!p.isHost && (
+              {!p.isHost && p.paymentLinkId && (
                   <div className="p-3 bg-gray-50 flex gap-2">
                     <button 
-                        onClick={() => handleWhatsApp(p.name, total, p.id)}
+                        onClick={() => handleWhatsApp(p.name, total, p.paymentLinkId!)}
                         className="flex-1 bg-[#25D366] text-white font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center gap-2 text-sm"
                     >
                         <Share size={16} /> WhatsApp
                     </button>
                     <button 
-                        onClick={() => handleCopy(`${window.location.origin}/p/${p.id}`, p.id)}
+                        onClick={() => handleCopy(`${window.location.origin}/p/${p.paymentLinkId}`, p.id)}
                         className="bg-white text-black font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center"
                     >
                         {copied === p.id ? <CheckCheck size={18} className="text-green-600"/> : <Copy size={18} />}
                     </button>
                      {/* Simulator Button for Demo */}
-                    <Link href="/guest">
+                    <Link href={`/p/${p.paymentLinkId}`}>
                         <a className="bg-black text-white font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center" title="Simular Vista Invitado">
                              <ExternalLink size={18} />
                         </a>
                     </Link>
                   </div>
+              )}
+              {!p.isHost && !p.paymentLinkId && (
+                   <div className="p-3 bg-gray-50 text-xs text-center text-muted-foreground font-bold uppercase">
+                        Cargando link de pago...
+                   </div>
               )}
               {p.isHost && (
                    <div className="p-3 bg-gray-50 text-xs text-center text-muted-foreground font-bold uppercase">
