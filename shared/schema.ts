@@ -48,3 +48,20 @@ export type Bill = typeof bills.$inferSelect;
 export type BillItem = typeof billItems.$inferSelect;
 export type InsertBill = z.infer<typeof insertBillSchema>;
 export type InsertBillItem = z.infer<typeof insertBillItemSchema>;
+
+// Payment Link Models (in-memory)
+export type Participant = {
+  id: string;
+  name: string;
+  amount: number;
+  status: "pending" | "paid";
+  paymentLinkId: string;
+};
+
+export type PaymentBill = {
+  id: string;
+  title: string;
+  beneficiaryName: string;
+  createdAt: Date;
+  participants: Participant[];
+};

@@ -86,6 +86,7 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  // Receipt scanning endpoint
   app.post("/api/scan", async (req, res) => {
     try {
       const { image } = req.body;
@@ -153,6 +154,113 @@ export async function registerRoutes(
         error: "Failed to process receipt",
         details: error instanceof Error ? error.message : "Unknown error",
       });
+    }
+  });
+
+  // Payment Link endpoints
+  app.get("/api/bill/:billId/summary", async (req, res) => {
+    try {
+      const { billId } = req.params;
+      const bill = await storage.getPaymentBill(billId);
+      
+      if (!bill) {
+        return res.status(404).json({ error: "Bill not found" });
+      }
+
+      return res.json({
+        billTitle: bill.title,
+        beneficiaryName: bill.beneficiaryName,
+        participants: bill.participants.map(p => ({
+          name: p.name,
+          amount: p.amount,
+          status: p.status,
+          paymentLinkId: p.paymentLinkId,
+        })),
+      });
+    } catch (error) {
+      console.error("Error fetching bill summary:", error);
+      return res.status(500).json({ error: "Failed to fetch bill" });
+    }
+  });
+
+  app.get("/api/payment-link/:paymentLinkId", async (req, res) => {
+    try {
+      const { paymentLinkId } = req.params;
+      const participant = await storage.getParticipantByPaymentLink(paymentLinkId);
+      
+      if (!participant) {
+        return res.status(404).json({ error: "Payment link not found" });
+      }
+
+      // Find the bill to get beneficiary name
+      const allBills = await storage.getAllPaymentBills();
+      const bill = allBills.find(b => b.participants.some(p => p.paymentLinkId === paymentLinkId));
+      
+      if (!bill) {
+        return res.status(404).json({ error: "Bill not found" });
+      }
+
+      return res.json({
+        participantName: participant.name,
+        amount: participant.amount,
+        beneficiaryName: bill.beneficiaryName,
+        concept: bill.title,
+        status: participant.status,
+        paymentLinkId,
+      });
+    } catch (error) {
+      console.error("Error fetching payment link:", error);
+      return res.status(500).json({ error: "Failed to fetch payment link" });
+    }
+  });
+
+  app.post("/api/pay/card/:paymentLinkId", async (req, res) => {
+    try {
+      const { paymentLinkId } = req.params;
+      const participant = await storage.updateParticipantStatus(paymentLinkId, "paid");
+      
+      if (!participant) {
+        return res.status(404).json({ error: "Payment link not found" });
+      }
+
+      return res.json({
+        success: true,
+        status: "paid",
+        message: "Payment successful by card. Thank you!",
+        participant: {
+          name: participant.name,
+          amount: participant.amount,
+          status: participant.status,
+        },
+      });
+    } catch (error) {
+      console.error("Error processing card payment:", error);
+      return res.status(500).json({ error: "Failed to process payment" });
+    }
+  });
+
+  app.post("/api/pay/transfer/:paymentLinkId", async (req, res) => {
+    try {
+      const { paymentLinkId } = req.params;
+      const participant = await storage.updateParticipantStatus(paymentLinkId, "paid");
+      
+      if (!participant) {
+        return res.status(404).json({ error: "Payment link not found" });
+      }
+
+      return res.json({
+        success: true,
+        status: "paid",
+        message: "Transfer registered. Thank you!",
+        participant: {
+          name: participant.name,
+          amount: participant.amount,
+          status: participant.status,
+        },
+      });
+    } catch (error) {
+      console.error("Error processing transfer:", error);
+      return res.status(500).json({ error: "Failed to process transfer" });
     }
   });
 

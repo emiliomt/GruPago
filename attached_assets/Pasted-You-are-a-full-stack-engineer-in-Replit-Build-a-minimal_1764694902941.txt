@@ -1,0 +1,275 @@
+You are a full-stack engineer in Replit.
+Build a minimal web app that implements the following payment link flow for a bill-splitting app.
+
+High-level goal
+
+Implement the debtor flow:
+
+Organizer pays a restaurant/club bill and creates a split in our system.
+
+Each debtor receives a unique WhatsApp link like:
+https://our-app.example/pay/{paymentLinkId}
+
+When the debtor opens that link, they see:
+
+Fixed amount they owe
+
+Beneficiary name (company or the friend who paid)
+
+Payment concept (e.g., “Cuenta Bar X – 30/11/25”)
+
+Two clear buttons:
+
+Pay with card → goes to a “PSP checkout” (simulated)
+
+Pay by transfer → shows QR + CLABE + reference
+
+After the user “pays”, our backend updates their status.
+
+On the organizer screen, we see which friends have paid or are pending:
+
+✅ Juan – paid
+
+🔴 María – pending
+
+You can mock the PSP (payment service provider) and the bank transfer confirmation; no real payments needed.
+
+Tech requirements
+
+Use TypeScript.
+
+Backend: Node + Express (or Fastify) with a simple in-memory store (no DB is fine).
+
+Frontend: React (create a simple SPA, no need for routing libraries unless you want).
+
+Put everything in a single Replit project that runs with npm run dev (or similar) and serves both backend API and frontend.
+
+Data model (simplified)
+
+Implement these basic entities in memory:
+
+Bill
+
+id: string
+
+title: string (e.g., "Cuenta Bar X – 30/11/25")
+
+beneficiaryName: string (e.g., "Emilio" or company name)
+
+createdAt: Date
+
+participants: Participant[]
+
+Participant
+
+id: string
+
+name: string (e.g., "Juan")
+
+amount: number (e.g., 430.00)
+
+status: "pending" | "paid"
+
+paymentLinkId: string (unique token used in the URL)
+
+The backend should pre-seed one sample bill in memory so I can test immediately:
+
+Bill:
+
+title: "Cuenta Bar X – 30/11/25"
+
+beneficiaryName: "Emilio"
+
+participants:
+
+Juan – amount 430 – pending
+
+María – amount 430 – pending
+
+Backend endpoints
+
+Implement at least:
+
+GET /api/bill/:billId
+
+Returns bill + participants.
+
+GET /api/payment-link/:paymentLinkId
+
+Given a paymentLinkId, return:
+
+participantName
+
+amount
+
+beneficiaryName
+
+concept (bill title)
+
+status
+
+POST /api/pay/card/:paymentLinkId
+
+Simulates a card payment success.
+
+Sets participant status to "paid".
+
+Returns updated participant info.
+
+POST /api/pay/transfer/:paymentLinkId
+
+Simulates a bank transfer payment.
+
+For simplicity, assume that when the user clicks a button “I already transferred”, we also set status to "paid".
+
+Returns updated participant info.
+
+GET /api/bill/:billId/summary
+
+Returns a simplified view:
+
+billTitle
+
+beneficiaryName
+
+participants: { name, amount, status }[]
+
+This will be used for the organizer dashboard.
+
+No authentication is needed.
+
+Frontend pages/components
+
+Create two main views:
+
+1. Debtor payment page
+
+Route: /pay/:paymentLinkId
+
+On load:
+
+Call GET /api/payment-link/:paymentLinkId.
+
+Show a card with:
+
+Title: "Emilio is asking you to pay $430 for the bill from Saturday" (adapt based on API data).
+
+Info:
+
+Amount: e.g., $430.00
+
+Beneficiary: e.g., Emilio
+
+Concept: e.g., "Cuenta Bar X – 30/11/25"
+
+Then show two large buttons:
+
+Pay with card
+
+On click:
+
+Call POST /api/pay/card/:paymentLinkId.
+
+After success, show a message:
+
+"Payment successful by card. Thank you!"
+
+Disable both buttons or mark status as paid.
+
+Pay by transfer
+
+On click:
+
+Expand a panel that shows:
+
+Static mock CLABE (e.g., 123456789012345678)
+
+Static mock Reference (e.g., BARX-301125-JUAN)
+
+A fake QR code (you can just render a placeholder box with text “QR” or use a simple React QR library if easy).
+
+A button: "I already transferred"
+
+On click:
+
+Call POST /api/pay/transfer/:paymentLinkId
+
+On success, show "Transfer registered. Thank you!" and mark as paid.
+
+Display current status somewhere:
+
+e.g., "Current status: Pending" or "Current status: Paid ✅".
+
+2. Organizer dashboard
+
+Route: /organizer/:billId
+
+On load:
+
+Call GET /api/bill/:billId/summary.
+
+Display:
+
+Bill title (e.g., "Cuenta Bar X – 30/11/25")
+
+Beneficiary name (e.g., "Emilio")
+
+Then a list/table of participants:
+
+For each participant:
+
+Name
+
+Amount
+
+Status:
+
+If paid → show "✅ {name} – paid"
+
+If pending → show "🔴 {name} – pending"
+
+Optionally, also show the payment link URL for each participant (for debugging), e.g.:
+
+Payment link: http://localhost:3000/pay/{paymentLinkId}
+
+WhatsApp link context
+
+We do not need actual WhatsApp integration. Just assume the link that goes into WhatsApp is:
+
+http://localhost:3000/pay/{paymentLinkId}
+
+Make sure the debtor page works with that URL pattern.
+
+UI/UX
+
+Keep it simple but clear:
+
+Use basic CSS or a simple UI library.
+
+Make the two payment buttons visually prominent.
+
+Clearly separate:
+
+“Pay with card” (goes straight to simulated success).
+
+“Pay by transfer” (expands details and has a confirm button).
+
+Acceptance criteria
+
+When I open /organizer/{billId} in the browser, I see:
+
+Bill info.
+
+Participants Juan and María with status pending.
+
+When I open /pay/{paymentLinkId} for Juan:
+
+I see Juan’s amount, beneficiary, and concept.
+
+If I click Pay with card, status changes to paid, and success is shown.
+
+Going back to /organizer/{billId}, Juan appears as paid with a ✅.
+
+Similarly, if I instead choose Pay by transfer → “I already transferred”, status becomes paid.
+
+Please generate all necessary code (backend + frontend) in Replit so the app runs out of the box with a single command.

@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, useLocation } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
@@ -14,8 +14,25 @@ import Guest from "@/pages/guest";
 import Groups from "@/pages/groups";
 import History from "@/pages/history";
 import Pools from "@/pages/pools";
+import Pay from "@/pages/pay";
+import Organizer from "@/pages/organizer";
 
 function Router() {
+  const [location] = useLocation();
+  
+  // Payment pages don't use the layout
+  const isPaymentPage = location?.startsWith('/pay/') || location?.startsWith('/organizer/');
+
+  if (isPaymentPage) {
+    return (
+      <Switch>
+        <Route path="/pay/:paymentLinkId" component={Pay} />
+        <Route path="/organizer/:billId" component={Organizer} />
+        <Route component={NotFound} />
+      </Switch>
+    );
+  }
+
   return (
     <Layout>
       <Switch>
