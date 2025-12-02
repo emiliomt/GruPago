@@ -26,8 +26,8 @@ export default function SharePage() {
     setTimeout(() => setCopied(null), 2000);
   };
 
-  const handleWhatsApp = (participantName: string, amount: number) => {
-      const text = `Hola ${participantName}, te toca pagar $${amount.toFixed(2)} de la cena. Paga aquí: https://grupago.app/p/${Math.random().toString(36).substr(2,6)}`;
+  const handleWhatsApp = (participantName: string, amount: number, participantId: string) => {
+      const text = `Hola ${participantName}, te toca pagar $${amount.toFixed(2)} de la cena. Paga aquí: ${window.location.origin}/p/${participantId}`;
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -56,13 +56,13 @@ export default function SharePage() {
               {!p.isHost && (
                   <div className="p-3 bg-gray-50 flex gap-2">
                     <button 
-                        onClick={() => handleWhatsApp(p.name, total)}
+                        onClick={() => handleWhatsApp(p.name, total, p.id)}
                         className="flex-1 bg-[#25D366] text-white font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center gap-2 text-sm"
                     >
                         <Share size={16} /> WhatsApp
                     </button>
                     <button 
-                        onClick={() => handleCopy(`https://grupago.app/pay/${p.id}`, p.id)}
+                        onClick={() => handleCopy(`${window.location.origin}/p/${p.id}`, p.id)}
                         className="bg-white text-black font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center"
                     >
                         {copied === p.id ? <CheckCheck size={18} className="text-green-600"/> : <Copy size={18} />}

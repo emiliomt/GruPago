@@ -138,10 +138,10 @@ export default function Organizer() {
                 <p className="text-xs text-gray-600 mb-1">Payment Link:</p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 text-xs break-all bg-white p-2 rounded border border-gray-200">
-                    https://grupago.app/p/{participant.paymentLinkId}
+                    {window.location.origin}/p/{participant.paymentLinkId}
                   </code>
                   <button
-                    onClick={() => copyToClipboard(`https://grupago.app/p/${participant.paymentLinkId}`, `link-${index}`)}
+                    onClick={() => copyToClipboard(`${window.location.origin}/p/${participant.paymentLinkId}`, `link-${index}`)}
                     className="p-2 hover:bg-white rounded transition"
                     data-testid={`button-copy-link-${index}`}
                   >
