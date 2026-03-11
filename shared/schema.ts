@@ -140,9 +140,7 @@ export const insertBillSchema = createInsertSchema(bills).omit({
 
 export const insertBillItemSchema = createInsertSchema(billItems).omit({
   id: true,
-}).merge(z.object({
-  quantity: z.number().default(1),
-}));
+});
 
 export const insertPaymentBillSchema = createInsertSchema(paymentBills).omit({
   id: true,

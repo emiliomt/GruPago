@@ -36,9 +36,9 @@ export default function Pay() {
         const searchParams = new URLSearchParams(window.location.search);
         if (searchParams.get('success') === '1' && paymentData.status !== 'paid') {
           // Mark as paid after Stripe redirect
-          await fetch(`/api/payment-link/${params?.paymentLinkId}`, {
-            method: 'PUT',
-          }).catch(() => {}); // Silent fail if endpoint doesn't exist
+          await fetch(`/api/pay/transfer/${params?.paymentLinkId}/confirm`, {
+            method: 'POST',
+          }).catch(() => {}); // Silent fail if auto-confirmation fails
         }
         
         setData(paymentData);

@@ -330,7 +330,7 @@ export async function registerRoutes(
           name: p.name,
           amount: Math.round(p.amount * 100),
           status: "pending",
-          paymentLinkId: Math.random().toString(36).substr(2, 9),
+          paymentLinkId: Math.random().toString(36).substring(2, 11),
           billId: "",
         })
       );

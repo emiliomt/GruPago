@@ -122,7 +122,7 @@ export function BillProvider({ children }: { children: ReactNode }) {
 
   const addParticipant = (name: string, isHost = false) => {
     const newParticipant = {
-      id: Math.random().toString(36).substr(2, 9),
+      id: Math.random().toString(36).substring(2, 11),
       name,
       isPaid: false,
       isHost
@@ -155,7 +155,7 @@ export function BillProvider({ children }: { children: ReactNode }) {
 
   const createGroup = (name: string, members: string[], type: 'permanent' | 'temporary') => {
     const newGroup: Group = {
-      id: Math.random().toString(36).substr(2, 9),
+      id: Math.random().toString(36).substring(2, 11),
       name,
       members,
       type
@@ -166,7 +166,7 @@ export function BillProvider({ children }: { children: ReactNode }) {
   const createPool = (name: string, amount: number, members: string[]) => {
       const splitAmount = amount / (members.length + 1); // +1 for host
       const newPool: Pool = {
-          id: Math.random().toString(36).substr(2, 9),
+          id: Math.random().toString(36).substring(2, 11),
           name,
           targetAmount: amount,
           collectedAmount: 0, // Assuming host hasn't contributed yet for simplicity, or maybe they have? Let's start 0
