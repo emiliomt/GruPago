@@ -196,7 +196,6 @@ export default function Split() {
                 onClick={async () => {
                   setCreating(true);
                   try {
-                    const total = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
                     const participantsList = participants
                       .filter(p => !p.isHost)
                       .map(p => {
@@ -207,7 +206,8 @@ export default function Split() {
                           }
                         });
                         return { name: p.name, amount };
-                      });
+                      })
+                      .filter(p => p.amount > 0);
 
                     const response = await fetch('/api/bills', {
                       method: 'POST',

@@ -68,10 +68,8 @@ export default function SharePage() {
                         {copied === p.id ? <CheckCheck size={18} className="text-green-600"/> : <Copy size={18} />}
                     </button>
                      {/* Simulator Button for Demo */}
-                    <Link href={`/p/${p.paymentLinkId}`}>
-                        <a className="bg-black text-white font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center" title="Simular Vista Invitado">
-                             <ExternalLink size={18} />
-                        </a>
+                    <Link href={`/p/${p.paymentLinkId}`} className="bg-black text-white font-bold py-2 px-4 rounded-lg border-2 border-black shadow-brutal-sm active:translate-y-[2px] active:shadow-none transition-all flex items-center justify-center" title="Simular Vista Invitado">
+                        <ExternalLink size={18} />
                     </Link>
                   </div>
               )}
