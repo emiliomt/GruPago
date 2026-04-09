@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2, Building2, LinkIcon } from 'lucide-react';
+import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2, Building2, LinkIcon, X } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import type { User as UserType, UserPaymentMethod } from '@shared/schema';
+import { loadConnectAndInitialize } from '@stripe/connect-js';
+import { ConnectComponentsProvider, ConnectAccountOnboarding } from '@stripe/react-connect-js';
 
 export default function Profile() {
   const { user, isLoading: authLoading } = useAuth();
@@ -13,6 +15,8 @@ export default function Profile() {
   const queryClient = useQueryClient();
 
   const [isEditing, setIsEditing] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [stripeConnectInstance, setStripeConnectInstance] = useState<any>(null);
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -38,16 +42,6 @@ export default function Profile() {
       });
     }
   }, [user]);
-
-  useEffect(() => {
-    const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.get('connect') === 'complete') {
-      queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/status'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
-      toast({ title: 'Stripe Connect', description: 'Account connection updated.' });
-      window.history.replaceState({}, '', '/profile');
-    }
-  }, []);
 
   const { data: paymentMethods = [] } = useQuery<UserPaymentMethod[]>({
     queryKey: ['/api/user/payment-methods'],
@@ -103,28 +97,47 @@ export default function Profile() {
     },
   });
 
-  const connectStripe = useMutation({
-    mutationFn: async () => {
-      const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        const err: any = new Error(data.error || 'Failed to start onboarding');
-        err.code = data.code;
-        throw err;
-      }
-      return data;
-    },
-    onSuccess: (data) => {
-      window.location.href = data.url;
-    },
-    onError: (error: any) => {
+  const startOnboarding = useCallback(async () => {
+    try {
+      const configRes = await fetch('/api/stripe/config');
+      const { publishableKey } = await configRes.json();
+
+      const instance = loadConnectAndInitialize({
+        publishableKey,
+        fetchClientSecret: async () => {
+          const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok) {
+            const err: any = new Error(data.error || 'Failed to start onboarding');
+            err.code = data.code;
+            throw err;
+          }
+          return data.clientSecret;
+        },
+        appearance: {
+          overlays: 'dialog',
+          variables: {
+            colorPrimary: '#000000',
+          },
+        },
+      });
+
+      setStripeConnectInstance(instance);
+      setShowOnboarding(true);
+    } catch (error: any) {
       if (error?.code === 'CONNECT_NOT_ENABLED') {
         toast({ title: 'Stripe Connect no habilitado', description: 'Esta cuenta de Stripe no tiene Connect habilitado. Por favor actívalo en el panel de Stripe.', variant: 'destructive' });
       } else {
         toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
       }
-    },
-  });
+    }
+  }, [toast]);
+
+  const handleOnboardingExit = useCallback(() => {
+    setShowOnboarding(false);
+    queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/status'] });
+    queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
+  }, [queryClient]);
 
   if (authLoading) {
     return (
@@ -479,31 +492,53 @@ export default function Profile() {
             <div className="space-y-3">
               <div className="flex items-center gap-2 p-3 bg-yellow-50 rounded-lg border border-yellow-200" data-testid="text-connect-status">
                 <Loader2 size={20} className="text-yellow-600" />
-                <span className="font-bold text-yellow-700">Onboarding pendiente</span>
+                <span className="font-bold text-yellow-700">Configuración pendiente</span>
               </div>
               <button
-                onClick={() => connectStripe.mutate()}
-                disabled={connectStripe.isPending}
+                onClick={startOnboarding}
                 className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
                 data-testid="button-connect-stripe"
               >
-                {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : null}
+                <LinkIcon size={16} />
                 Completar configuración
               </button>
             </div>
           ) : (
             <button
-              onClick={() => connectStripe.mutate()}
-              disabled={connectStripe.isPending}
+              onClick={startOnboarding}
               className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
               data-testid="button-connect-stripe"
             >
-              {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : <LinkIcon size={16} />}
+              <LinkIcon size={16} />
               Conectar cuenta de Stripe
             </button>
           )}
         </div>
       </div>
+
+      {showOnboarding && stripeConnectInstance && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" data-testid="modal-stripe-onboarding">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border-2 border-black">
+            <div className="flex items-center justify-between p-4 border-b-2 border-black">
+              <h2 className="font-bold text-lg flex items-center gap-2">
+                <LinkIcon size={20} /> Conectar cuenta de Stripe
+              </h2>
+              <button
+                onClick={handleOnboardingExit}
+                className="p-1 rounded hover:bg-gray-100 transition-colors"
+                data-testid="button-close-onboarding"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="overflow-y-auto flex-1 p-4">
+              <ConnectComponentsProvider connectInstance={stripeConnectInstance}>
+                <ConnectAccountOnboarding onExit={handleOnboardingExit} />
+              </ConnectComponentsProvider>
+            </div>
+          </div>
+        </div>
+      )}
 
       <a
         href="/api/logout"

@@ -3,7 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { z } from "zod";
 import { insertBillSchema, insertBillItemSchema, insertPaymentBillSchema, insertParticipantSchema, updateUserProfileSchema, insertUserGroupSchema } from "@shared/schema";
-import { getUncachableStripeClient } from "./stripeClient";
+import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
@@ -644,6 +644,16 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/stripe/config", async (_req, res) => {
+    try {
+      const publishableKey = await getStripePublishableKey();
+      return res.json({ publishableKey });
+    } catch (error) {
+      console.error("Error fetching Stripe config:", error);
+      return res.status(500).json({ error: "Failed to fetch Stripe config" });
+    }
+  });
+
   app.post("/api/stripe/connect/onboard", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
@@ -653,12 +663,11 @@ export async function registerRoutes(
       }
 
       const stripe = await getUncachableStripeClient();
-      const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
 
       let accountId = user.stripeConnectAccountId;
       if (!accountId) {
         const account = await stripe.accounts.create({
-          type: 'standard',
+          type: 'express',
           email: user.email || undefined,
           metadata: { userId },
         });
@@ -666,20 +675,20 @@ export async function registerRoutes(
         await storage.updateStripeConnectAccount(userId, accountId);
       }
 
-      const accountLink = await stripe.accountLinks.create({
+      const session = await stripe.accountSessions.create({
         account: accountId,
-        refresh_url: `${baseUrl}/profile?connect=refresh`,
-        return_url: `${baseUrl}/profile?connect=complete`,
-        type: 'account_onboarding',
+        components: {
+          account_onboarding: { enabled: true },
+        },
       });
 
-      return res.json({ url: accountLink.url });
+      return res.json({ clientSecret: session.client_secret });
     } catch (error: any) {
       console.error("Error creating Connect onboarding:", error);
       if (error?.message?.includes("signed up for Connect")) {
         return res.status(503).json({ error: "Stripe Connect is not enabled on this account. Please sign up at https://dashboard.stripe.com/connect", code: "CONNECT_NOT_ENABLED" });
       }
-      return res.status(500).json({ error: "Failed to create onboarding link" });
+      return res.status(500).json({ error: "Failed to create onboarding session" });
     }
   });
 
