@@ -59,3 +59,7 @@ integrations = ["javascript_gemini_ai_integrations:1.0.0", "stripe:1.0.0", "java
 
 [userenv.shared]
 BASE_URL = "https://grupago.app"
+
+[postMerge]
+path = "script/post-merge.sh"
+timeoutMs = 120000
