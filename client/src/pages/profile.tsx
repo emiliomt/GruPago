@@ -99,21 +99,28 @@ export default function Profile() {
 
   const startOnboarding = useCallback(async () => {
     try {
-      const configRes = await fetch('/api/stripe/config');
+      const [configRes, onboardRes] = await Promise.all([
+        fetch('/api/stripe/config'),
+        fetch('/api/stripe/connect/onboard', { method: 'POST' }),
+      ]);
+
       const { publishableKey } = await configRes.json();
+      const onboardData = await onboardRes.json();
+
+      if (!onboardRes.ok) {
+        if (onboardData.code === 'CONNECT_NOT_ENABLED') {
+          toast({ title: 'Stripe Connect no habilitado', description: 'Esta cuenta de Stripe no tiene Connect habilitado. Por favor actívalo en el panel de Stripe.', variant: 'destructive' });
+        } else {
+          toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
+        }
+        return;
+      }
+
+      const clientSecret = onboardData.clientSecret;
 
       const instance = loadConnectAndInitialize({
         publishableKey,
-        fetchClientSecret: async () => {
-          const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
-          const data = await res.json();
-          if (!res.ok) {
-            const err: any = new Error(data.error || 'Failed to start onboarding');
-            err.code = data.code;
-            throw err;
-          }
-          return data.clientSecret;
-        },
+        fetchClientSecret: async () => clientSecret,
         appearance: {
           overlays: 'dialog',
           variables: {
@@ -125,11 +132,7 @@ export default function Profile() {
       setStripeConnectInstance(instance);
       setShowOnboarding(true);
     } catch (error: any) {
-      if (error?.code === 'CONNECT_NOT_ENABLED') {
-        toast({ title: 'Stripe Connect no habilitado', description: 'Esta cuenta de Stripe no tiene Connect habilitado. Por favor actívalo en el panel de Stripe.', variant: 'destructive' });
-      } else {
-        toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
-      }
+      toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
     }
   }, [toast]);
 
