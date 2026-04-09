@@ -674,8 +674,11 @@ export async function registerRoutes(
       });
 
       return res.json({ url: accountLink.url });
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error creating Connect onboarding:", error);
+      if (error?.message?.includes("signed up for Connect")) {
+        return res.status(503).json({ error: "Stripe Connect is not enabled on this account. Please sign up at https://dashboard.stripe.com/connect", code: "CONNECT_NOT_ENABLED" });
+      }
       return res.status(500).json({ error: "Failed to create onboarding link" });
     }
   });

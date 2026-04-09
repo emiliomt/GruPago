@@ -104,11 +104,17 @@ class DbStorage implements IStorage {
 
   // User payment methods
   async getUserPaymentMethods(userId: string): Promise<schema.UserPaymentMethod[]> {
-    return await db
-      .select()
-      .from(schema.userPaymentMethods)
-      .where(eq(schema.userPaymentMethods.userId, userId))
-      .orderBy(desc(schema.userPaymentMethods.isDefault));
+    try {
+      const result = await db
+        .select()
+        .from(schema.userPaymentMethods)
+        .where(eq(schema.userPaymentMethods.userId, userId))
+        .orderBy(desc(schema.userPaymentMethods.isDefault));
+      return result ?? [];
+    } catch (error) {
+      console.error("Error querying payment methods:", error);
+      return [];
+    }
   }
 
   async addUserPaymentMethod(method: schema.InsertUserPaymentMethod): Promise<schema.UserPaymentMethod> {

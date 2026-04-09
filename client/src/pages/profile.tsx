@@ -106,14 +106,23 @@ export default function Profile() {
   const connectStripe = useMutation({
     mutationFn: async () => {
       const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
-      if (!res.ok) throw new Error('Failed to start onboarding');
-      return res.json();
+      const data = await res.json();
+      if (!res.ok) {
+        const err: any = new Error(data.error || 'Failed to start onboarding');
+        err.code = data.code;
+        throw err;
+      }
+      return data;
     },
     onSuccess: (data) => {
       window.location.href = data.url;
     },
-    onError: () => {
-      toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
+    onError: (error: any) => {
+      if (error?.code === 'CONNECT_NOT_ENABLED') {
+        toast({ title: 'Stripe Connect no habilitado', description: 'Esta cuenta de Stripe no tiene Connect habilitado. Por favor actívalo en el panel de Stripe.', variant: 'destructive' });
+      } else {
+        toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
+      }
     },
   });
 
