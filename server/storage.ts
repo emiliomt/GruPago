@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "@shared/schema";
-import { eq, desc, and, sql, gte } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -51,6 +51,10 @@ export interface IStorage {
   updateParticipantStatus(paymentLinkId: string, status: "paid" | "pending"): Promise<schema.Participant | undefined>;
   updateParticipantStripeSession(paymentLinkId: string, stripeSessionId: string): Promise<schema.Participant | undefined>;
   getParticipantByStripeSessionId(sessionId: string): Promise<schema.Participant | undefined>;
+  
+  // Stripe Connect
+  updateStripeConnectAccount(userId: string, accountId: string): Promise<void>;
+  markStripeConnectOnboarded(userId: string): Promise<void>;
 }
 
 class DbStorage implements IStorage {
@@ -260,11 +264,40 @@ class DbStorage implements IStorage {
     bill: schema.InsertPaymentBill,
     participants: schema.InsertParticipant[]
   ): Promise<schema.PaymentBill> {
-    const result = await db
-      .insert(schema.paymentBills)
-      .values(bill)
-      .returning();
-    const paymentBill = result[0];
+    const hasUser = bill.userId && bill.userId.trim().length > 0;
+    let paymentBill: schema.PaymentBill;
+    
+    if (hasUser) {
+      const result = await db
+        .insert(schema.paymentBills)
+        .values({
+          title: bill.title,
+          beneficiaryName: bill.beneficiaryName,
+          userId: bill.userId!,
+        })
+        .returning();
+      paymentBill = result[0];
+    } else {
+      const newId = crypto.randomUUID();
+      const insertData: typeof schema.paymentBills.$inferInsert = {
+        id: newId,
+        title: bill.title,
+        beneficiaryName: bill.beneficiaryName,
+      };
+      await db
+        .insert(schema.paymentBills)
+        .values(insertData);
+      const fetched = await db
+        .select()
+        .from(schema.paymentBills)
+        .where(eq(schema.paymentBills.id, newId))
+        .limit(1);
+      paymentBill = fetched[0];
+    }
+    
+    if (!paymentBill) {
+      throw new Error('Failed to create payment bill - no result returned');
+    }
 
     if (participants.length > 0) {
       const participantsToInsert = participants.map(p => ({
@@ -352,6 +385,20 @@ class DbStorage implements IStorage {
       .where(eq(schema.participants.stripeSessionId, sessionId))
       .limit(1);
     return result[0];
+  }
+
+  async updateStripeConnectAccount(userId: string, accountId: string): Promise<void> {
+    await db
+      .update(schema.users)
+      .set({ stripeConnectAccountId: accountId, updatedAt: new Date() })
+      .where(eq(schema.users.id, userId));
+  }
+
+  async markStripeConnectOnboarded(userId: string): Promise<void> {
+    await db
+      .update(schema.users)
+      .set({ stripeConnectOnboarded: true, updatedAt: new Date() })
+      .where(eq(schema.users.id, userId));
   }
 }
 

@@ -319,10 +319,11 @@ export async function registerRoutes(
       const userId = req.user?.claims?.sub;
       const { title, beneficiaryName, participants } = req.body;
 
+      const validUserId = userId && userId.length > 0 ? userId : null;
       const billData = insertPaymentBillSchema.parse({
         title,
         beneficiaryName,
-        userId: userId || null,
+        ...(validUserId ? { userId: validUserId } : {}),
       });
 
       const participantsData = participants.map((p: any) =>
@@ -375,9 +376,19 @@ export async function registerRoutes(
 
       const { bill, participants } = result;
 
+      const totalAmount = participants.reduce((sum, p) => sum + p.amount, 0) / 100;
+      const totalCollected = participants
+        .filter(p => p.status === 'paid')
+        .reduce((sum, p) => sum + p.amount, 0) / 100;
+      const paidCount = participants.filter(p => p.status === 'paid').length;
+
       return res.json({
         billTitle: bill.title,
         beneficiaryName: bill.beneficiaryName,
+        totalAmount,
+        totalCollected,
+        paidCount,
+        totalParticipants: participants.length,
         participants: participants.map(p => ({
           id: p.id,
           name: p.name,
@@ -407,6 +418,22 @@ export async function registerRoutes(
         return res.status(404).json({ error: "Bill not found" });
       }
 
+      let speiDetails = null;
+      if (bill.userId) {
+        const billCreator = await storage.getUser(bill.userId);
+        if (billCreator?.clabe) {
+          const dateStr = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: '2-digit' }).replace(/\//g, '');
+          const shortName = participant.name.split(' ')[0].toUpperCase().substring(0, 4);
+          const reference = `GP-${dateStr}-${shortName}-${paymentLinkId.substring(0, 4).toUpperCase()}`;
+          speiDetails = {
+            clabe: billCreator.clabe,
+            bankName: billCreator.bankName || 'Banco',
+            beneficiaryName: bill.beneficiaryName,
+            reference,
+          };
+        }
+      }
+
       return res.json({
         participantName: participant.name,
         amount: participant.amount / 100,
@@ -414,6 +441,7 @@ export async function registerRoutes(
         concept: bill.title,
         status: participant.status,
         paymentLinkId,
+        speiDetails,
       });
     } catch (error) {
       console.error("Error fetching payment link:", error);
@@ -438,7 +466,7 @@ export async function registerRoutes(
       const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
       const stripe = await getUncachableStripeClient();
 
-      const session = await stripe.checkout.sessions.create({
+      const sessionParams: any = {
         mode: "payment",
         customer_email: `${participant.name.toLowerCase().replace(/\s+/g, '')}@grupago.local`,
         line_items: [
@@ -459,7 +487,22 @@ export async function registerRoutes(
         metadata: {
           paymentLinkId: paymentLinkId,
         },
-      });
+      };
+
+      if (bill.userId) {
+        const billCreator = await storage.getUser(bill.userId);
+        if (billCreator?.stripeConnectAccountId && billCreator?.stripeConnectOnboarded) {
+          const applicationFee = Math.round(participant.amount * 0.05);
+          sessionParams.payment_intent_data = {
+            application_fee_amount: applicationFee,
+            transfer_data: {
+              destination: billCreator.stripeConnectAccountId,
+            },
+          };
+        }
+      }
+
+      const session = await stripe.checkout.sessions.create(sessionParams);
 
       if (session.id) {
         await storage.updateParticipantStripeSession(paymentLinkId, session.id);
@@ -471,6 +514,108 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error creating Stripe session:", error);
       return res.status(500).json({ error: "Failed to create checkout session" });
+    }
+  });
+
+  app.post("/api/pay/saved-card/:paymentLinkId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const { paymentLinkId } = req.params;
+      const { paymentMethodId } = req.body;
+
+      const participant = await storage.getParticipantByPaymentLink(paymentLinkId);
+      if (!participant) {
+        return res.status(404).json({ error: "Payment link not found" });
+      }
+
+      if (participant.status === 'paid') {
+        return res.status(400).json({ error: "Already paid" });
+      }
+
+      const bill = await storage.getPaymentBill(participant.billId);
+      if (!bill) {
+        return res.status(404).json({ error: "Bill not found" });
+      }
+
+      const user = await storage.getUser(userId);
+      if (!user?.stripeCustomerId) {
+        return res.status(400).json({ error: "No Stripe customer found. Please add a payment method first." });
+      }
+
+      let pmId = paymentMethodId;
+      if (!pmId) {
+        const methods = await storage.getUserPaymentMethods(userId);
+        const defaultMethod = methods.find(m => m.isDefault) || methods[0];
+        if (!defaultMethod) {
+          return res.status(400).json({ error: "No saved payment method found" });
+        }
+        pmId = defaultMethod.stripePaymentMethodId;
+      }
+
+      const stripe = await getUncachableStripeClient();
+
+      const paymentIntentParams: any = {
+        amount: participant.amount,
+        currency: 'mxn',
+        customer: user.stripeCustomerId,
+        payment_method: pmId,
+        off_session: true,
+        confirm: true,
+        metadata: {
+          paymentLinkId,
+          participantName: participant.name,
+          billTitle: bill.title,
+        },
+      };
+
+      if (bill.userId) {
+        const billCreator = await storage.getUser(bill.userId);
+        if (billCreator?.stripeConnectAccountId && billCreator?.stripeConnectOnboarded) {
+          const applicationFee = Math.round(participant.amount * 0.05);
+          paymentIntentParams.application_fee_amount = applicationFee;
+          paymentIntentParams.transfer_data = {
+            destination: billCreator.stripeConnectAccountId,
+          };
+        }
+      }
+
+      const paymentIntent = await stripe.paymentIntents.create(paymentIntentParams);
+
+      if (paymentIntent.status === 'succeeded') {
+        await storage.updateParticipantStatus(paymentLinkId, 'paid');
+
+        if (bill.userId) {
+          await storage.createTransaction({
+            userId: bill.userId,
+            type: 'payment_received',
+            amount: participant.amount,
+            description: `Payment from ${participant.name} for ${bill.title}`,
+            relatedBillId: bill.id,
+            paymentMethod: 'card',
+            status: 'completed',
+          });
+        }
+
+        await storage.createTransaction({
+          userId,
+          type: 'bill_paid',
+          amount: participant.amount,
+          description: `Paid for ${bill.title}`,
+          relatedBillId: bill.id,
+          paymentMethod: 'card',
+          status: 'completed',
+        });
+
+        return res.json({ success: true, status: 'paid' });
+      }
+
+      return res.status(400).json({ error: "Payment requires additional action", status: paymentIntent.status });
+    } catch (error: any) {
+      console.error("Error charging saved card:", error);
+      if (error.code === 'authentication_required') {
+        return res.status(402).json({ error: "Card requires authentication. Please use checkout instead." });
+      }
+      return res.status(500).json({ error: "Failed to process payment" });
     }
   });
 
@@ -496,6 +641,73 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error confirming transfer:", error);
       return res.status(500).json({ error: "Failed to confirm transfer" });
+    }
+  });
+
+  app.post("/api/stripe/connect/onboard", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      const stripe = await getUncachableStripeClient();
+      const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
+
+      let accountId = user.stripeConnectAccountId;
+      if (!accountId) {
+        const account = await stripe.accounts.create({
+          type: 'standard',
+          email: user.email || undefined,
+          metadata: { userId },
+        });
+        accountId = account.id;
+        await storage.updateStripeConnectAccount(userId, accountId);
+      }
+
+      const accountLink = await stripe.accountLinks.create({
+        account: accountId,
+        refresh_url: `${baseUrl}/profile?connect=refresh`,
+        return_url: `${baseUrl}/profile?connect=complete`,
+        type: 'account_onboarding',
+      });
+
+      return res.json({ url: accountLink.url });
+    } catch (error) {
+      console.error("Error creating Connect onboarding:", error);
+      return res.status(500).json({ error: "Failed to create onboarding link" });
+    }
+  });
+
+  app.get("/api/stripe/connect/status", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      if (!user.stripeConnectAccountId) {
+        return res.json({ connected: false, onboarded: false });
+      }
+
+      const stripe = await getUncachableStripeClient();
+      const account = await stripe.accounts.retrieve(user.stripeConnectAccountId);
+
+      const isOnboarded = account.charges_enabled && account.details_submitted;
+      if (isOnboarded && !user.stripeConnectOnboarded) {
+        await storage.markStripeConnectOnboarded(userId);
+      }
+
+      return res.json({
+        connected: true,
+        onboarded: isOnboarded,
+        accountId: user.stripeConnectAccountId,
+      });
+    } catch (error) {
+      console.error("Error fetching Connect status:", error);
+      return res.status(500).json({ error: "Failed to fetch Connect status" });
     }
   });
 

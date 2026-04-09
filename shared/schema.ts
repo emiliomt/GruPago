@@ -27,6 +27,10 @@ export const users = pgTable("users", {
   defaultTipPercent: integer("default_tip_percent").default(10),
   typicalGroupSize: integer("typical_group_size").default(4),
   stripeCustomerId: varchar("stripe_customer_id"),
+  stripeConnectAccountId: varchar("stripe_connect_account_id"),
+  stripeConnectOnboarded: boolean("stripe_connect_onboarded").default(false),
+  clabe: varchar("clabe"),
+  bankName: varchar("bank_name"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -180,6 +184,8 @@ export const updateUserProfileSchema = z.object({
   preferredPaymentMethod: z.enum(["card", "spei"]).optional(),
   defaultTipPercent: z.number().min(0).max(30).optional(),
   typicalGroupSize: z.number().min(1).max(20).optional(),
+  clabe: z.string().max(18).optional().nullable(),
+  bankName: z.string().optional().nullable(),
 });
 
 // Types

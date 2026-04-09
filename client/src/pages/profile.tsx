@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2 } from 'lucide-react';
+import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2, Building2, LinkIcon } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import type { User as UserType, UserPaymentMethod } from '@shared/schema';
@@ -20,6 +20,8 @@ export default function Profile() {
     defaultTipPercent: 10,
     preferredPaymentMethod: 'card',
     typicalGroupSize: 4,
+    clabe: '',
+    bankName: '',
   });
 
   useEffect(() => {
@@ -31,12 +33,29 @@ export default function Profile() {
         defaultTipPercent: user.defaultTipPercent || 10,
         preferredPaymentMethod: user.preferredPaymentMethod || 'card',
         typicalGroupSize: user.typicalGroupSize || 4,
+        clabe: user.clabe || '',
+        bankName: user.bankName || '',
       });
     }
   }, [user]);
 
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('connect') === 'complete') {
+      queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/status'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
+      toast({ title: 'Stripe Connect', description: 'Account connection updated.' });
+      window.history.replaceState({}, '', '/profile');
+    }
+  }, []);
+
   const { data: paymentMethods = [] } = useQuery<UserPaymentMethod[]>({
     queryKey: ['/api/user/payment-methods'],
+    enabled: !!user,
+  });
+
+  const { data: connectStatus } = useQuery<{ connected: boolean; onboarded: boolean; accountId?: string }>({
+    queryKey: ['/api/stripe/connect/status'],
     enabled: !!user,
   });
 
@@ -81,6 +100,20 @@ export default function Profile() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/user/payment-methods'] });
       toast({ title: 'Método predeterminado actualizado' });
+    },
+  });
+
+  const connectStripe = useMutation({
+    mutationFn: async () => {
+      const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
+      if (!res.ok) throw new Error('Failed to start onboarding');
+      return res.json();
+    },
+    onSuccess: (data) => {
+      window.location.href = data.url;
+    },
+    onError: () => {
+      toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
     },
   });
 
@@ -226,6 +259,58 @@ export default function Profile() {
       <div className="brutal-card bg-white overflow-hidden">
         <div className="p-4 border-b-2 border-black">
           <h3 className="font-bold text-lg flex items-center gap-2">
+            <Building2 size={20} /> Datos Bancarios (SPEI)
+          </h3>
+        </div>
+
+        <div className="p-4 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Configura tu CLABE para que los participantes puedan transferirte por SPEI.
+          </p>
+          <div>
+            <label className="text-xs font-bold uppercase text-muted-foreground">CLABE</label>
+            {isEditing ? (
+              <input
+                type="text"
+                value={formData.clabe}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, '').substring(0, 18);
+                  setFormData({ ...formData, clabe: val });
+                }}
+                placeholder="18 digits"
+                maxLength={18}
+                className="w-full p-2 border-2 border-black rounded-lg font-mono font-medium"
+                data-testid="input-clabe"
+              />
+            ) : (
+              <p className="font-mono font-medium" data-testid="text-clabe">
+                {user.clabe || 'No configurado'}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="text-xs font-bold uppercase text-muted-foreground">Banco</label>
+            {isEditing ? (
+              <input
+                type="text"
+                value={formData.bankName}
+                onChange={(e) => setFormData({ ...formData, bankName: e.target.value })}
+                placeholder="e.g. BBVA, Banorte, HSBC"
+                className="w-full p-2 border-2 border-black rounded-lg font-medium"
+                data-testid="input-bank-name"
+              />
+            ) : (
+              <p className="font-medium" data-testid="text-bank-name">
+                {user.bankName || 'No configurado'}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="brutal-card bg-white overflow-hidden">
+        <div className="p-4 border-b-2 border-black">
+          <h3 className="font-bold text-lg flex items-center gap-2">
             <Percent size={20} /> Preferencias
           </h3>
         </div>
@@ -360,6 +445,53 @@ export default function Profile() {
                 </div>
               </div>
             ))
+          )}
+        </div>
+      </div>
+
+      <div className="brutal-card bg-white overflow-hidden">
+        <div className="p-4 border-b-2 border-black">
+          <h3 className="font-bold text-lg flex items-center gap-2">
+            <LinkIcon size={20} /> Stripe Connect (Recibir Pagos)
+          </h3>
+        </div>
+
+        <div className="p-4 space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Conecta tu cuenta de Stripe para recibir automáticamente los pagos con tarjeta de tus participantes.
+          </p>
+
+          {connectStatus?.onboarded ? (
+            <div className="flex items-center gap-2 p-3 bg-green-50 rounded-lg border border-green-200" data-testid="text-connect-status">
+              <Check size={20} className="text-green-600" />
+              <span className="font-bold text-green-700">Cuenta conectada y activa</span>
+            </div>
+          ) : connectStatus?.connected ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 p-3 bg-yellow-50 rounded-lg border border-yellow-200" data-testid="text-connect-status">
+                <Loader2 size={20} className="text-yellow-600" />
+                <span className="font-bold text-yellow-700">Onboarding pendiente</span>
+              </div>
+              <button
+                onClick={() => connectStripe.mutate()}
+                disabled={connectStripe.isPending}
+                className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
+                data-testid="button-connect-stripe"
+              >
+                {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : null}
+                Completar configuración
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => connectStripe.mutate()}
+              disabled={connectStripe.isPending}
+              className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
+              data-testid="button-connect-stripe"
+            >
+              {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : <LinkIcon size={16} />}
+              Conectar cuenta de Stripe
+            </button>
           )}
         </div>
       </div>

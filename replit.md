@@ -71,7 +71,7 @@ Preferred communication style: Simple, everyday language.
 **Database Schema (PostgreSQL via Drizzle):**
 
 **Core Tables:**
-- `users` - User profiles with payment preferences and Stripe customer IDs
+- `users` - User profiles with payment preferences, Stripe customer IDs, Stripe Connect account IDs, and CLABE/bank details for SPEI
 - `sessions` - Express session storage for Replit Auth
 - `bills` - Scanned receipt data (title, beneficiary, creation date)
 - `bill_items` - Individual items from receipt (name, price, quantity)
@@ -100,6 +100,13 @@ Preferred communication style: Simple, everyday language.
   - Webhook endpoint at `/api/stripe/webhook` with signature verification
   - Checkout session creation for card payments
   - Payment method tokenization and storage
+  - In-app payment with saved cards (PaymentIntents off_session)
+  - Stripe Connect (Standard accounts) for automatic payouts to bill creators
+  - Webhook handler processes `checkout.session.completed` to auto-mark participants as paid
+- **SPEI** - Dynamic bank transfer details
+  - Bill creators configure CLABE/bank in profile
+  - Payment page shows dynamic SPEI details from creator's profile
+  - Unique payment reference generated per participant
 
 **Database:**
 - **Neon Serverless PostgreSQL** - Primary data store
