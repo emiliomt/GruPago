@@ -654,60 +654,92 @@ export async function registerRoutes(
     }
   });
 
+  // --- Stripe Connect V2: Onboarding via Account Links (redirect flow) ---
   app.post("/api/stripe/connect/onboard", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const user = await storage.getUser(userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
+      if (!user) return res.status(404).json({ error: "User not found" });
 
       const stripe = await getUncachableStripeClient();
+      const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
 
       let accountId = user.stripeConnectAccountId;
       if (!accountId) {
-        const account = await stripe.accounts.create({
-          type: 'express',
-          email: user.email || undefined,
-          metadata: { userId },
+        // Create a V2 Connected Account — do NOT pass type at top level
+        const account = await (stripe as any).v2.core.accounts.create({
+          display_name: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || 'Account',
+          contact_email: user.email || undefined,
+          identity: { country: 'us' },
+          dashboard: 'full',
+          defaults: {
+            responsibilities: {
+              fees_collector: 'stripe',
+              losses_collector: 'stripe',
+            },
+          },
+          configuration: {
+            customer: {},
+            merchant: {
+              capabilities: {
+                card_payments: { requested: true },
+              },
+            },
+          },
         });
         accountId = account.id;
         await storage.updateStripeConnectAccount(userId, accountId);
       }
 
-      const session = await stripe.accountSessions.create({
+      // V2 Account Links — user is redirected to Stripe to complete onboarding
+      const accountLink = await (stripe as any).v2.core.accountLinks.create({
         account: accountId,
-        components: {
-          account_onboarding: { enabled: true },
+        use_case: {
+          type: 'account_onboarding',
+          account_onboarding: {
+            configurations: ['merchant', 'customer'],
+            refresh_url: `${baseUrl}/profile?connect=refresh`,
+            return_url: `${baseUrl}/profile?connect=complete&accountId=${accountId}`,
+          },
         },
       });
 
-      return res.json({ clientSecret: session.client_secret });
+      return res.json({ url: accountLink.url });
     } catch (error: any) {
       console.error("Error creating Connect onboarding:", error);
       if (error?.message?.includes("signed up for Connect")) {
-        return res.status(503).json({ error: "Stripe Connect is not enabled on this account. Please sign up at https://dashboard.stripe.com/connect", code: "CONNECT_NOT_ENABLED" });
+        return res.status(503).json({ error: "Stripe Connect is not enabled on this account.", code: "CONNECT_NOT_ENABLED" });
       }
-      return res.status(500).json({ error: "Failed to create onboarding session" });
+      return res.status(500).json({ error: "Failed to create onboarding link", detail: error?.message });
     }
   });
 
+  // --- Stripe Connect V2: Account Status ---
   app.get("/api/stripe/connect/status", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.claims.sub;
       const user = await storage.getUser(userId);
-      if (!user) {
-        return res.status(404).json({ error: "User not found" });
-      }
+      if (!user) return res.status(404).json({ error: "User not found" });
 
       if (!user.stripeConnectAccountId) {
         return res.json({ connected: false, onboarded: false });
       }
 
       const stripe = await getUncachableStripeClient();
-      const account = await stripe.accounts.retrieve(user.stripeConnectAccountId);
 
-      const isOnboarded = account.charges_enabled && account.details_submitted;
+      // Use V2 account retrieve with merchant config and requirements included
+      const account = await (stripe as any).v2.core.accounts.retrieve(
+        user.stripeConnectAccountId,
+        { include: ['configuration.merchant', 'requirements'] }
+      );
+
+      const readyToProcessPayments =
+        account?.configuration?.merchant?.capabilities?.card_payments?.status === 'active';
+      const requirementsStatus = account?.requirements?.summary?.minimum_deadline?.status;
+      const onboardingComplete =
+        requirementsStatus !== 'currently_due' && requirementsStatus !== 'past_due';
+
+      const isOnboarded = readyToProcessPayments && onboardingComplete;
       if (isOnboarded && !user.stripeConnectOnboarded) {
         await storage.markStripeConnectOnboarded(userId);
       }
@@ -715,11 +747,148 @@ export async function registerRoutes(
       return res.json({
         connected: true,
         onboarded: isOnboarded,
+        readyToProcessPayments,
+        requirementsStatus,
         accountId: user.stripeConnectAccountId,
       });
     } catch (error) {
       console.error("Error fetching Connect status:", error);
       return res.status(500).json({ error: "Failed to fetch Connect status" });
+    }
+  });
+
+  // --- Products: Create product on connected account ---
+  app.post("/api/stripe/connect/products", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user?.stripeConnectAccountId) {
+        return res.status(400).json({ error: "No connected Stripe account found" });
+      }
+
+      const { name, description, priceInCents, currency = 'mxn' } = req.body;
+      if (!name || !priceInCents) {
+        return res.status(400).json({ error: "name and priceInCents are required" });
+      }
+
+      const stripe = await getUncachableStripeClient();
+
+      // Create product on the connected account using Stripe-Account header
+      const product = await stripe.products.create(
+        {
+          name,
+          description: description || undefined,
+          default_price_data: {
+            unit_amount: Math.round(priceInCents),
+            currency,
+          },
+        },
+        { stripeAccount: user.stripeConnectAccountId }
+      );
+
+      return res.json(product);
+    } catch (error: any) {
+      console.error("Error creating product:", error);
+      return res.status(500).json({ error: "Failed to create product", detail: error?.message });
+    }
+  });
+
+  // --- Products: List products on connected account ---
+  app.get("/api/stripe/connect/products", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user?.stripeConnectAccountId) {
+        return res.json([]);
+      }
+
+      const stripe = await getUncachableStripeClient();
+
+      const products = await stripe.products.list(
+        { limit: 20, active: true, expand: ['data.default_price'] },
+        { stripeAccount: user.stripeConnectAccountId }
+      );
+
+      return res.json(products.data);
+    } catch (error: any) {
+      console.error("Error listing products:", error);
+      return res.status(500).json({ error: "Failed to list products" });
+    }
+  });
+
+  // --- Products: Delete product on connected account ---
+  app.delete("/api/stripe/connect/products/:productId", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user.claims.sub;
+      const user = await storage.getUser(userId);
+      if (!user?.stripeConnectAccountId) {
+        return res.status(400).json({ error: "No connected Stripe account" });
+      }
+
+      const stripe = await getUncachableStripeClient();
+      await stripe.products.update(
+        req.params.productId,
+        { active: false },
+        { stripeAccount: user.stripeConnectAccountId }
+      );
+
+      return res.json({ success: true });
+    } catch (error: any) {
+      console.error("Error deleting product:", error);
+      return res.status(500).json({ error: "Failed to delete product" });
+    }
+  });
+
+  // --- Storefront: Public product listing for a connected account ---
+  // NOTE: In production, use a slug or custom identifier instead of the raw accountId in the URL
+  app.get("/api/storefront/:accountId/products", async (req, res) => {
+    try {
+      const { accountId } = req.params;
+      const stripe = await getUncachableStripeClient();
+
+      const products = await stripe.products.list(
+        { limit: 20, active: true, expand: ['data.default_price'] },
+        { stripeAccount: accountId }
+      );
+
+      return res.json(products.data);
+    } catch (error: any) {
+      console.error("Error fetching storefront products:", error);
+      return res.status(500).json({ error: "Failed to fetch products" });
+    }
+  });
+
+  // --- Storefront: Create a Stripe Checkout session for a product (direct charge) ---
+  app.post("/api/storefront/:accountId/checkout", async (req, res) => {
+    try {
+      const { accountId } = req.params;
+      const { priceId, unitAmount } = req.body;
+      if (!priceId) return res.status(400).json({ error: "priceId is required" });
+
+      const stripe = await getUncachableStripeClient();
+      const baseUrl = process.env.BASE_URL || `https://${req.get("host")}`;
+
+      // Direct charge with a platform application fee (5%)
+      const applicationFee = unitAmount ? Math.round(unitAmount * 0.05) : 50;
+
+      const session = await stripe.checkout.sessions.create(
+        {
+          line_items: [{ price: priceId, quantity: 1 }],
+          payment_intent_data: {
+            // Platform collects 5% application fee on each transaction
+            application_fee_amount: applicationFee,
+          },
+          mode: 'payment',
+          success_url: `${baseUrl}/storefront/${accountId}?success=true&session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${baseUrl}/storefront/${accountId}?cancelled=true`,
+        },
+        { stripeAccount: accountId }
+      );
+
+      return res.json({ url: session.url });
+    } catch (error: any) {
+      console.error("Error creating checkout session:", error);
+      return res.status(500).json({ error: "Failed to create checkout session", detail: error?.message });
     }
   });
 

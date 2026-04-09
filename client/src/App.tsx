@@ -17,17 +17,20 @@ import Pools from "@/pages/pools";
 import Pay from "@/pages/pay";
 import Organizer from "@/pages/organizer";
 import Profile from "@/pages/profile";
+import Storefront from "@/pages/storefront";
 
 function Router() {
   const [location] = useLocation();
   
-  const isPaymentPage = location?.startsWith('/p/') || location?.startsWith('/organizer/');
+  // Public pages that render without the app shell
+  const isPublicPage = location?.startsWith('/p/') || location?.startsWith('/organizer/') || location?.startsWith('/storefront/');
 
-  if (isPaymentPage) {
+  if (isPublicPage) {
     return (
       <Switch>
         <Route path="/p/:paymentLinkId" component={Pay} />
         <Route path="/organizer/:billId" component={Organizer} />
+        <Route path="/storefront/:accountId" component={Storefront} />
         <Route component={NotFound} />
       </Switch>
     );

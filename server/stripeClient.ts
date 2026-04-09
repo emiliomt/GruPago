@@ -46,10 +46,8 @@ async function getCredentials() {
 
 export async function getUncachableStripeClient() {
   const { secretKey } = await getCredentials();
-
-  return new Stripe(secretKey, {
-    apiVersion: '2025-08-27.basil',
-  });
+  // No apiVersion specified — SDK automatically uses 2026-03-25.dahlia (required for V2 API)
+  return new Stripe(secretKey);
 }
 
 export async function getStripePublishableKey() {

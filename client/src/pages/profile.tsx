@@ -1,13 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2, Building2, LinkIcon, X } from 'lucide-react';
+import { User, CreditCard, Phone, Percent, Users, ChevronRight, LogOut, Trash2, Check, Loader2, Building2, LinkIcon, ShoppingBag, Plus, ExternalLink } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import type { User as UserType, UserPaymentMethod } from '@shared/schema';
-import { loadConnectAndInitialize } from '@stripe/connect-js';
-import { ConnectComponentsProvider, ConnectAccountOnboarding } from '@stripe/react-connect-js';
 
 export default function Profile() {
   const { user, isLoading: authLoading } = useAuth();
@@ -15,8 +13,8 @@ export default function Profile() {
   const queryClient = useQueryClient();
 
   const [isEditing, setIsEditing] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState(false);
-  const [stripeConnectInstance, setStripeConnectInstance] = useState<any>(null);
+  const [showAddProduct, setShowAddProduct] = useState(false);
+  const [productForm, setProductForm] = useState({ name: '', description: '', priceInCents: '' });
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -43,14 +41,31 @@ export default function Profile() {
     }
   }, [user]);
 
+  // Handle return from Stripe Connect onboarding redirect
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('connect') === 'complete') {
+      queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/status'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
+      toast({ title: 'Stripe Connect', description: 'Configuración de cuenta actualizada.' });
+      window.history.replaceState({}, '', '/profile');
+    }
+  }, []);
+
   const { data: paymentMethods = [] } = useQuery<UserPaymentMethod[]>({
     queryKey: ['/api/user/payment-methods'],
     enabled: !!user,
   });
 
-  const { data: connectStatus } = useQuery<{ connected: boolean; onboarded: boolean; accountId?: string }>({
+  const { data: connectStatus } = useQuery<{ connected: boolean; onboarded: boolean; accountId?: string; readyToProcessPayments?: boolean; requirementsStatus?: string }>({
     queryKey: ['/api/stripe/connect/status'],
     enabled: !!user,
+  });
+
+  // Fetch products from connected account
+  const { data: products = [], isLoading: productsLoading } = useQuery<any[]>({
+    queryKey: ['/api/stripe/connect/products'],
+    enabled: !!connectStatus?.accountId,
   });
 
   const updateProfile = useMutation({
@@ -97,50 +112,69 @@ export default function Profile() {
     },
   });
 
-  const startOnboarding = useCallback(async () => {
-    try {
-      const [configRes, onboardRes] = await Promise.all([
-        fetch('/api/stripe/config'),
-        fetch('/api/stripe/connect/onboard', { method: 'POST' }),
-      ]);
-
-      const { publishableKey } = await configRes.json();
-      const onboardData = await onboardRes.json();
-
-      if (!onboardRes.ok) {
-        if (onboardData.code === 'CONNECT_NOT_ENABLED') {
-          toast({ title: 'Stripe Connect no habilitado', description: 'Esta cuenta de Stripe no tiene Connect habilitado. Por favor actívalo en el panel de Stripe.', variant: 'destructive' });
-        } else {
-          toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
-        }
-        return;
+  // Connect Stripe account — redirects to Stripe V2 Account Link onboarding
+  const connectStripe = useMutation({
+    mutationFn: async () => {
+      const res = await fetch('/api/stripe/connect/onboard', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        const err: any = new Error(data.error || 'Failed to start onboarding');
+        err.code = data.code;
+        throw err;
       }
+      return data;
+    },
+    onSuccess: (data) => {
+      // Redirect user to Stripe's hosted onboarding page
+      window.location.href = data.url;
+    },
+    onError: (error: any) => {
+      if (error?.code === 'CONNECT_NOT_ENABLED') {
+        toast({ title: 'Stripe Connect no habilitado', description: 'Activa Connect en el panel de Stripe para continuar.', variant: 'destructive' });
+      } else {
+        toast({ title: 'Error', description: error.message || 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
+      }
+    },
+  });
 
-      const clientSecret = onboardData.clientSecret;
-
-      const instance = loadConnectAndInitialize({
-        publishableKey,
-        fetchClientSecret: async () => clientSecret,
-        appearance: {
-          overlays: 'dialog',
-          variables: {
-            colorPrimary: '#000000',
-          },
-        },
+  // Create product on connected account
+  const createProduct = useMutation({
+    mutationFn: async (form: { name: string; description: string; priceInCents: string }) => {
+      const res = await fetch('/api/stripe/connect/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name,
+          description: form.description,
+          priceInCents: Math.round(parseFloat(form.priceInCents) * 100),
+        }),
       });
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to create product');
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/products'] });
+      setShowAddProduct(false);
+      setProductForm({ name: '', description: '', priceInCents: '' });
+      toast({ title: 'Producto creado', description: 'El producto se añadió a tu tienda.' });
+    },
+    onError: (error: any) => {
+      toast({ title: 'Error', description: error.message, variant: 'destructive' });
+    },
+  });
 
-      setStripeConnectInstance(instance);
-      setShowOnboarding(true);
-    } catch (error: any) {
-      toast({ title: 'Error', description: 'No se pudo iniciar la conexión con Stripe.', variant: 'destructive' });
-    }
-  }, [toast]);
-
-  const handleOnboardingExit = useCallback(() => {
-    setShowOnboarding(false);
-    queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/status'] });
-    queryClient.invalidateQueries({ queryKey: ['/api/auth/user'] });
-  }, [queryClient]);
+  // Archive (soft-delete) a product on the connected account
+  const deleteProduct = useMutation({
+    mutationFn: async (productId: string) => {
+      const res = await fetch(`/api/stripe/connect/products/${productId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete product');
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/stripe/connect/products'] });
+      toast({ title: 'Producto eliminado' });
+    },
+  });
 
   if (authLoading) {
     return (
@@ -474,6 +508,7 @@ export default function Profile() {
         </div>
       </div>
 
+      {/* Stripe Connect — onboards user to accept card payments via Stripe V2 Account Links */}
       <div className="brutal-card bg-white overflow-hidden">
         <div className="p-4 border-b-2 border-black">
           <h3 className="font-bold text-lg flex items-center gap-2">
@@ -483,13 +518,26 @@ export default function Profile() {
 
         <div className="p-4 space-y-4">
           <p className="text-sm text-muted-foreground">
-            Conecta tu cuenta de Stripe para recibir automáticamente los pagos con tarjeta de tus participantes.
+            Conecta tu cuenta para recibir pagos con tarjeta directamente de tus participantes.
           </p>
 
           {connectStatus?.onboarded ? (
-            <div className="flex items-center gap-2 p-3 bg-green-50 rounded-lg border border-green-200" data-testid="text-connect-status">
-              <Check size={20} className="text-green-600" />
-              <span className="font-bold text-green-700">Cuenta conectada y activa</span>
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 p-3 bg-green-50 rounded-lg border border-green-200" data-testid="text-connect-status">
+                <Check size={20} className="text-green-600" />
+                <span className="font-bold text-green-700">Cuenta conectada y activa</span>
+              </div>
+              {connectStatus.accountId && (
+                <a
+                  href={`/storefront/${connectStatus.accountId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full brutal-btn py-3 flex items-center justify-center gap-2 bg-white"
+                  data-testid="link-storefront"
+                >
+                  <ExternalLink size={16} /> Ver mi tienda
+                </a>
+              )}
             </div>
           ) : connectStatus?.connected ? (
             <div className="space-y-3">
@@ -498,47 +546,131 @@ export default function Profile() {
                 <span className="font-bold text-yellow-700">Configuración pendiente</span>
               </div>
               <button
-                onClick={startOnboarding}
+                onClick={() => connectStripe.mutate()}
+                disabled={connectStripe.isPending}
                 className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
                 data-testid="button-connect-stripe"
               >
-                <LinkIcon size={16} />
+                {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : <LinkIcon size={16} />}
                 Completar configuración
               </button>
             </div>
           ) : (
             <button
-              onClick={startOnboarding}
+              onClick={() => connectStripe.mutate()}
+              disabled={connectStripe.isPending}
               className="w-full brutal-btn py-3 flex items-center justify-center gap-2"
               data-testid="button-connect-stripe"
             >
-              <LinkIcon size={16} />
+              {connectStripe.isPending ? <Loader2 size={16} className="animate-spin" /> : <LinkIcon size={16} />}
               Conectar cuenta de Stripe
             </button>
           )}
         </div>
       </div>
 
-      {showOnboarding && stripeConnectInstance && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" data-testid="modal-stripe-onboarding">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border-2 border-black">
-            <div className="flex items-center justify-between p-4 border-b-2 border-black">
-              <h2 className="font-bold text-lg flex items-center gap-2">
-                <LinkIcon size={20} /> Conectar cuenta de Stripe
-              </h2>
-              <button
-                onClick={handleOnboardingExit}
-                className="p-1 rounded hover:bg-gray-100 transition-colors"
-                data-testid="button-close-onboarding"
-              >
-                <X size={20} />
-              </button>
+      {/* Products — only shown once Stripe Connect account is active */}
+      {connectStatus?.accountId && (
+        <div className="brutal-card bg-white overflow-hidden">
+          <div className="p-4 border-b-2 border-black flex items-center justify-between">
+            <h3 className="font-bold text-lg flex items-center gap-2">
+              <ShoppingBag size={20} /> Mis Productos
+            </h3>
+            <button
+              onClick={() => setShowAddProduct(!showAddProduct)}
+              className="flex items-center gap-1 text-sm font-bold text-primary hover:underline"
+              data-testid="button-add-product"
+            >
+              <Plus size={16} /> Agregar
+            </button>
+          </div>
+
+          {showAddProduct && (
+            <div className="p-4 border-b-2 border-black bg-gray-50 space-y-3">
+              <h4 className="font-bold text-sm">Nuevo producto</h4>
+              <input
+                type="text"
+                placeholder="Nombre del producto"
+                value={productForm.name}
+                onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                className="w-full p-2 border-2 border-black rounded-lg text-sm"
+                data-testid="input-product-name"
+              />
+              <input
+                type="text"
+                placeholder="Descripción (opcional)"
+                value={productForm.description}
+                onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                className="w-full p-2 border-2 border-black rounded-lg text-sm"
+                data-testid="input-product-description"
+              />
+              <input
+                type="number"
+                placeholder="Precio (ej. 199.00)"
+                value={productForm.priceInCents}
+                onChange={(e) => setProductForm({ ...productForm, priceInCents: e.target.value })}
+                className="w-full p-2 border-2 border-black rounded-lg text-sm"
+                data-testid="input-product-price"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => createProduct.mutate(productForm)}
+                  disabled={createProduct.isPending || !productForm.name || !productForm.priceInCents}
+                  className="flex-1 brutal-btn py-2 text-sm flex items-center justify-center gap-1"
+                  data-testid="button-save-product"
+                >
+                  {createProduct.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  Guardar
+                </button>
+                <button
+                  onClick={() => setShowAddProduct(false)}
+                  className="px-4 py-2 border-2 border-black rounded-lg text-sm font-bold"
+                  data-testid="button-cancel-product"
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
-            <div className="overflow-y-auto flex-1 p-4">
-              <ConnectComponentsProvider connectInstance={stripeConnectInstance}>
-                <ConnectAccountOnboarding onExit={handleOnboardingExit} />
-              </ConnectComponentsProvider>
-            </div>
+          )}
+
+          <div className="divide-y-2 divide-gray-100">
+            {productsLoading ? (
+              <div className="p-4 flex justify-center">
+                <Loader2 size={20} className="animate-spin text-muted-foreground" />
+              </div>
+            ) : products.length === 0 ? (
+              <div className="p-4 text-center text-muted-foreground text-sm">
+                <p>Aún no tienes productos.</p>
+                <p>Agrega tu primer producto para que aparezca en tu tienda.</p>
+              </div>
+            ) : (
+              products.map((product: any) => {
+                const price = product.default_price;
+                const amount = price?.unit_amount ? price.unit_amount / 100 : null;
+                const currency = price?.currency?.toUpperCase() || 'MXN';
+                return (
+                  <div key={product.id} className="p-4 flex items-center justify-between" data-testid={`product-${product.id}`}>
+                    <div>
+                      <p className="font-bold">{product.name}</p>
+                      {product.description && (
+                        <p className="text-sm text-muted-foreground">{product.description}</p>
+                      )}
+                      {amount !== null && (
+                        <p className="text-sm font-bold text-primary">{amount.toFixed(2)} {currency}</p>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => deleteProduct.mutate(product.id)}
+                      disabled={deleteProduct.isPending}
+                      className="text-red-500 p-2 hover:bg-red-50 rounded-lg"
+                      data-testid={`button-delete-product-${product.id}`}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}

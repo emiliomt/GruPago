@@ -56,7 +56,55 @@ async function initStripe() {
   }
 }
 
-// Register Stripe webhook route BEFORE express.json()
+// Register V2 thin-event webhook BEFORE express.json()
+// Set STRIPE_WEBHOOK_SECRET_V2 env var or use Stripe CLI for local testing
+app.post(
+  '/api/stripe/webhook/v2',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    const sig = req.headers['stripe-signature'] as string;
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET_V2;
+
+    try {
+      const { getUncachableStripeClient } = await import('./stripeClient');
+      const stripe = await getUncachableStripeClient();
+
+      let thinEvent: any;
+      if (webhookSecret && sig) {
+        // Verify signature when secret is configured (production / Stripe CLI)
+        thinEvent = stripe.parseEventNotification(req.body.toString(), sig, webhookSecret);
+      } else {
+        // In dev without secret: parse JSON directly — DO NOT do this in production
+        thinEvent = JSON.parse(req.body.toString());
+      }
+
+      // Fetch the full V2 event to get all data
+      const event = await stripe.v2.core.events.retrieve(thinEvent.id);
+
+      switch (event.type) {
+        case 'v2.core.account[requirements].updated':
+          console.log('Account requirements updated:', event.data);
+          // TODO: Notify user that their account requirements have changed
+          break;
+        case 'v2.core.account[configuration.merchant].capability_status_updated':
+          console.log('Merchant capability status updated:', event.data);
+          break;
+        case 'v2.core.account[configuration.customer].capability_status_updated':
+          console.log('Customer capability status updated:', event.data);
+          break;
+        default:
+          console.log('Unhandled V2 event type:', event.type);
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (error: any) {
+      console.error('V2 webhook error:', error.message);
+      return res.status(400).json({ error: 'Webhook processing error' });
+    }
+  }
+);
+
+// Register Stripe V1 sync webhook BEFORE express.json()
 app.post(
   '/api/stripe/webhook/:uuid',
   express.raw({ type: 'application/json' }),
