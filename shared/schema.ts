@@ -3,7 +3,7 @@ import { pgTable, text, varchar, numeric, integer, timestamp, jsonb, index, bool
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// Session storage table - Required for Replit Auth
+// Session storage table - Express sessions (OIDC auth)
 export const sessions = pgTable(
   "sessions",
   {

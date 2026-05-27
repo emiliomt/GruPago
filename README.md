@@ -2,81 +2,57 @@
 
 Group trips, dinners, and shared expenses create the same problem: someone floats the cost, everyone agrees to pay them back, and then nothing happens. Splitwise tells you who owes what. GruPago tracks the split and moves the money.
 
----
-
 ## What it does
 
 - Create a group and add participants
 - Log shared expenses and define how costs split (equal, percentage, or custom)
-- Calculate net balances across the group — who owes whom and how much
-- Initiate transfers directly from the app to settle balances
-- Track payment status in real time
-
----
-
-## Why it exists
-
-Most group payment tools stop at the calculation. The transfer still requires someone to open a separate app, remember the right amount, and hope everyone follows through. GruPago does both.
-
----
+- Calculate net balances across the group
+- Collect payments via Stripe (cards) or SPEI bank transfer details
+- Share payment links over WhatsApp
 
 ## Stack
 
-- **Backend:** Python
-- **Payments:** [Stripe / Plaid / SPEI — update with your actual integration]
-- **Database:** [PostgreSQL / SQLite — update]
-- **Frontend:** [React / CLI — update]
+- **Frontend:** React 19, TypeScript, Vite, Tailwind, Wouter, TanStack Query
+- **Backend:** Node.js, Express, Drizzle ORM
+- **Database:** PostgreSQL (Neon-compatible; Railway Postgres supported)
+- **Payments:** Stripe (+ Stripe Connect)
+- **Auth:** OpenID Connect (Replit Auth on Replit; any OIDC provider on Railway)
 
----
+## Deploy on Railway
 
-## Getting started
+See **[RAILWAY.md](./RAILWAY.md)** for step-by-step deployment, environment variables, OIDC setup, and custom domains.
+
+Quick summary:
+
+1. Connect the GitHub repo in Railway.
+2. Add a PostgreSQL database and reference `DATABASE_URL`.
+3. Set `SESSION_SECRET`, Stripe keys, and `OIDC_*` variables (see `.env.example`).
+4. Set `BASE_URL` to your public URL (custom domain or Railway URL).
+
+## Local development
 
 ```bash
 git clone https://github.com/emiliomt/GruPago.git
 cd GruPago
-pip install -r requirements.txt
-cp .env.example .env  # Add your API keys
-python main.py
+cp .env.example .env
+# Edit .env with your database, Stripe, and OIDC credentials
+npm install
+npm run db:push
+npm run dev
 ```
 
----
+The app serves API and client on `http://localhost:5000` by default (`PORT`).
 
-## Configuration
+## Scripts
 
-Copy `.env.example` to `.env` and fill in:
-
-```
-PAYMENT_API_KEY=your_key_here
-DATABASE_URL=your_db_url
-```
-
----
-
-## Example
-
-```python
-# Create a group expense
-group = Group("Oaxaca Trip", members=["Ana", "Luis", "Emilio"])
-group.add_expense(paid_by="Ana", amount=1800, description="Airbnb")
-group.settle()
-
-# Output:
-# Luis owes Ana $600 — transfer initiated
-# Emilio owes Ana $600 — transfer initiated
-```
-
----
-
-## Roadmap
-
-- [ ] WhatsApp / SMS notifications on transfer completion
-- [ ] Recurring group expenses
-- [ ] Multi-currency support for cross-border groups
-- [ ] SPEI integration for Mexico-based transfers
-
----
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Development server (API + Vite HMR) |
+| `npm run build` | Production build (client + server bundle) |
+| `npm run start` | Run production build |
+| `npm run db:push` | Push Drizzle schema to the database |
+| `npm run check` | TypeScript check |
 
 ## Built by
 
-Emilio Montemayor — [github.com/emiliomt](https://github.com/emiliomt)  
-Chicago Booth MBA '26 | Building AI-native tools for operations and payments in Latin America
+Emilio Montemayor — [github.com/emiliomt](https://github.com/emiliomt)
