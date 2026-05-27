@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { insertBillSchema, insertBillItemSchema, insertPaymentBillSchema, insertParticipantSchema, updateUserProfileSchema, insertUserGroupSchema } from "@shared/schema";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
-import { setupAuth, isAuthenticated } from "./replitAuth";
+import { setupAuth, isAuthenticated } from "./auth";
 
 async function extractItemsFromImage(base64Image: string): Promise<any[]> {
   try {
@@ -28,7 +28,7 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // Setup authentication - Replit Auth integration
+  // Setup authentication (OIDC — Replit Auth on Replit, or OIDC_* env on Railway)
   await setupAuth(app);
 
   // Auth routes

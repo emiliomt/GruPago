@@ -5,6 +5,7 @@ import { createServer } from "http";
 import { runMigrations } from 'stripe-replit-sync';
 import { getStripeSync } from "./stripeClient";
 import { WebhookHandlers } from "./webhookHandlers";
+import { getPublicBaseUrl } from "./env";
 
 const app = express();
 const httpServer = createServer(app);
@@ -32,16 +33,27 @@ async function initStripe() {
 
     const stripeSync = await getStripeSync();
 
-    console.log('Setting up managed webhook...');
-    const webhookBaseUrl = `https://${process.env.REPLIT_DOMAINS?.split(',')[0]}`;
-    const { webhook, uuid } = await stripeSync.findOrCreateManagedWebhook(
-      `${webhookBaseUrl}/api/stripe/webhook`,
-      {
-        enabled_events: ['*'],
-        description: 'Managed webhook for Stripe sync',
-      }
-    );
-    console.log(`Webhook configured: ${webhook.url} (UUID: ${uuid})`);
+    const publicBaseUrl = getPublicBaseUrl();
+    const skipManagedWebhook = process.env.STRIPE_SKIP_MANAGED_WEBHOOK === '1';
+
+    if (skipManagedWebhook) {
+      console.log('Skipping Stripe managed webhook (STRIPE_SKIP_MANAGED_WEBHOOK=1)');
+    } else if (!publicBaseUrl) {
+      console.warn(
+        'No public base URL (BASE_URL or RAILWAY_PUBLIC_DOMAIN). ' +
+          'Set BASE_URL and register Stripe webhooks manually, or set STRIPE_SKIP_MANAGED_WEBHOOK=1.',
+      );
+    } else {
+      console.log('Setting up managed webhook...');
+      const { webhook, uuid } = await stripeSync.findOrCreateManagedWebhook(
+        `${publicBaseUrl}/api/stripe/webhook`,
+        {
+          enabled_events: ['*'],
+          description: 'Managed webhook for Stripe sync',
+        },
+      );
+      console.log(`Webhook configured: ${webhook.url} (UUID: ${uuid})`);
+    }
 
     console.log('Syncing Stripe data...');
     stripeSync.syncBackfill()
@@ -212,14 +224,7 @@ app.use((req, res, next) => {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || "5000", 10);
-  httpServer.listen(
-    {
-      port,
-      host: "0.0.0.0",
-      reusePort: true,
-    },
-    () => {
-      log(`serving on port ${port}`);
-    },
-  );
+  httpServer.listen(port, "0.0.0.0", () => {
+    log(`serving on port ${port}`);
+  });
 })();
